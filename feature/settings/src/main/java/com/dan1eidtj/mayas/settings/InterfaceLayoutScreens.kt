@@ -91,7 +91,7 @@ private fun <T> SegmentedPositionRow(
                 ) {
                     Text(
                         labelOf(option),
-                        color = if (isSelected) Color.White else MayasTheme.TextSecondary,
+                        color = if (isSelected) MayasTheme.OnAccent else MayasTheme.TextSecondary,
                         fontSize = 12.5.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                     )
@@ -183,7 +183,7 @@ private fun HomeScreenPreview(prefs: HomeScreenLayoutPrefs) {
                             .background(if (i == 0) MayasTheme.Accent else MayasTheme.SurfaceVariant.copy(alpha = 0.5f))
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
-                        Text(name, color = if (i == 0) Color.White else MayasTheme.TextSecondary, fontSize = 10.sp)
+                        Text(name, color = if (i == 0) MayasTheme.OnAccent else MayasTheme.TextSecondary, fontSize = 10.sp)
                     }
                 }
             }
@@ -244,7 +244,7 @@ private fun HomeScreenPreview(prefs: HomeScreenLayoutPrefs) {
                     .background(MayasTheme.Accent),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Edit, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Edit, null, tint = MayasTheme.OnAccent, modifier = Modifier.size(16.dp))
             }
         }
     }

@@ -9,9 +9,12 @@ import android.content.Intent
 import android.widget.Toast
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -152,6 +155,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.firestore.FirebaseFirestore
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.Archive
@@ -198,7 +202,6 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -332,7 +335,7 @@ fun WhatsNewDialog(
     )
 }
 
-enum class ConnectionState { ONLINE, CONNECTING, OFFLINE }
+enum class ConnectionState { ONLINE, CONNECTING, OFFLINE, SERVER_ERROR }
 
 enum class ChatFolder(val labelRes: Int, val icon: ImageVector) {
     ALL(com.dan1eidtj.chat.R.string.all_chats, Icons.Default.ChatBubble),
@@ -584,6 +587,41 @@ fun ChatListScreen(
 
     val userCache by chatListVm.partnerPresence.collectAsState()
     val myProfileData by chatListVm.myProfile.collectAsState()
+    var savedContactOverrides by remember(myUid) {
+        mutableStateOf<Map<String, Map<String, String>>>(emptyMap())
+    }
+    DisposableEffect(myUid) {
+        val listener = FirebaseFirestore.getInstance()
+            .collection("users").document(myUid)
+            .collection("private").document("savedContacts")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w("ChatList", "Не удалось обновить локальные имена контактов", error)
+                    return@addSnapshotListener
+                }
+                val rawContacts = snapshot?.get("contacts") as? Map<*, *>
+                savedContactOverrides = rawContacts?.mapNotNull { (key, value) ->
+                    val uid = key as? String ?: return@mapNotNull null
+                    val fields = value as? Map<*, *> ?: return@mapNotNull null
+                    uid to fields.entries.mapNotNull { (field, fieldValue) ->
+                        val fieldName = field as? String ?: return@mapNotNull null
+                        val fieldText = fieldValue as? String ?: return@mapNotNull null
+                        fieldName to fieldText
+                    }.toMap()
+                }?.toMap() ?: emptyMap()
+            }
+        onDispose { listener.remove() }
+    }
+
+    fun localContactName(uid: String): String {
+        val data = savedContactOverrides[uid] ?: return ""
+        val fullName = listOf(data["customFirstName"].orEmpty().trim(), data["customLastName"].orEmpty().trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        return fullName.ifBlank {
+            data["customName"].orEmpty().trim().ifBlank { data["deviceName"].orEmpty().trim() }
+        }
+    }
 
     val myStoryOwner = remember(myUid, myProfileData) {
         StoryOwner(
@@ -664,17 +702,24 @@ fun ChatListScreen(
         val connectionState by remember {
             derivedStateOf {
                 when {
+
+
                     deviceInternetAvailable == false -> ConnectionState.OFFLINE
+                    syncState == SyncState.ONLINE -> ConnectionState.ONLINE
+                    syncState == SyncState.OFFLINE ||
+                            syncState == SyncState.SERVER_UNAVAILABLE ||
+                            syncState == SyncState.ERROR -> ConnectionState.SERVER_ERROR
                     deviceInternetAvailable == null ||
                             syncState == SyncState.IDLE ||
                             syncState == SyncState.SYNCING -> ConnectionState.CONNECTING
-                    syncState == SyncState.OFFLINE -> ConnectionState.OFFLINE
-                    else -> ConnectionState.ONLINE
+                    else -> ConnectionState.CONNECTING
                 }
             }
         }
         val waitingForNetworkTemplate = stringResource(R.string.waiting_for_network_dots)
+        val noInternetTemplate = stringResource(R.string.no_internet_dots)
         val noConnectionTemplate = stringResource(R.string.no_connection_dots)
+        val syncErrorTemplate = stringResource(R.string.sync_error_dots)
         val onlineText = stringResource(R.string.online)
         val meshOnlineText = stringResource(R.string.mesh_online)
         val meshState by com.dan1eidtj.mayas.mesh.MeshManager.state.collectAsState()
@@ -694,7 +739,7 @@ fun ChatListScreen(
                 .toMap()
         }
         val meshPreviewPrefix = stringResource(R.string.message_transport_mesh)
-        val showMeshStatus = meshState.isActive && (deviceInternetAvailable == false || connectionState == ConnectionState.OFFLINE)
+        val showMeshStatus = meshState.isActive && connectionState == ConnectionState.OFFLINE
 
         val pulseScaleState = infiniteTransition.animateFloat(
             initialValue = 0.85f,
@@ -718,28 +763,63 @@ fun ChatListScreen(
         val unreadGlowProvider: () -> Float = remember(unreadGlowAlphaState) { { unreadGlowAlphaState.value } }
 
 
-        LaunchedEffect(context) {
-            while (isActive) {
-                deviceInternetAvailable = checkInternet(context)
-                delay(4000)
+        DisposableEffect(context.applicationContext) {
+            val appContext = context.applicationContext
+            val manager = appContext.getSystemService(ConnectivityManager::class.java)
+            val mainHandler = Handler(Looper.getMainLooper())
+            var callbackRegistered = false
+
+            fun refreshNetworkState() {
+                mainHandler.post {
+                    deviceInternetAvailable = checkInternet(appContext)
+                }
+            }
+
+            val networkCallback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = refreshNetworkState()
+                override fun onLost(network: Network) = refreshNetworkState()
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities
+                ) = refreshNetworkState()
+            }
+
+            deviceInternetAvailable = checkInternet(appContext)
+            if (manager != null) {
+                try {
+                    manager.registerDefaultNetworkCallback(networkCallback)
+                    callbackRegistered = true
+                } catch (e: Exception) {
+                    Log.w("MayasNetwork", "Не удалось подписаться на изменения сети", e)
+                }
+            }
+
+            onDispose {
+                if (callbackRegistered) {
+                    runCatching { manager?.unregisterNetworkCallback(networkCallback) }
+                }
+                mainHandler.removeCallbacksAndMessages(null)
             }
         }
 
         val connectionLabel: () -> String = {
+            val dots = ".".repeat(dotCountState.value)
             when {
                 showMeshStatus -> meshOnlineText
                 connectionState == ConnectionState.ONLINE -> onlineText
-                deviceInternetAvailable == true && syncState == SyncState.OFFLINE ->
-                    String.format(noConnectionTemplate, ".".repeat(dotCountState.value))
-                else -> String.format(waitingForNetworkTemplate, ".".repeat(dotCountState.value))
+                connectionState == ConnectionState.OFFLINE -> String.format(noInternetTemplate, dots)
+                connectionState == ConnectionState.SERVER_ERROR && syncState == SyncState.ERROR ->
+                    String.format(syncErrorTemplate, dots)
+                connectionState == ConnectionState.SERVER_ERROR -> String.format(noConnectionTemplate, dots)
+                else -> String.format(waitingForNetworkTemplate, dots)
             }
         }
 
         val glowColor by animateColorAsState(
             targetValue = when (connectionState) {
-                ConnectionState.ONLINE -> MayasTheme.GlowGreen
-                ConnectionState.CONNECTING -> Color(0xFFFFC107)
-                ConnectionState.OFFLINE -> Color(0xFFFF4D4D)
+                ConnectionState.ONLINE -> MayasTheme.Online
+                ConnectionState.CONNECTING -> MayasTheme.AccentLight
+                ConnectionState.OFFLINE, ConnectionState.SERVER_ERROR -> MayasTheme.Error
             },
             animationSpec = tween(500), label = "glow"
         )
@@ -754,7 +834,7 @@ fun ChatListScreen(
         }
 
 
-        val filteredChats = remember(chats, searchQuery, userCache, selectedFolder, selectedCustomFolderId, customFolders, latestPrivateMeshByPartner, archivedIds, showArchive) {
+        val filteredChats = remember(chats, searchQuery, userCache, savedContactOverrides, selectedFolder, selectedCustomFolderId, customFolders, latestPrivateMeshByPartner, archivedIds, showArchive) {
             val activeCustomFolder = selectedCustomFolderId?.let { id -> customFolders.find { it.id == id } }
             chats.filter { chat ->
                 val chatIdForArchive = chat["chatId"] as? String ?: ""
@@ -773,9 +853,11 @@ fun ChatListScreen(
                     val partnerUid = chat["partnerUid"] as? String ?: ""
 
 
-                    userCache[partnerUid]?.get("name") as? String
-                        ?: chat["partnerName"] as? String
-                        ?: ""
+                    localContactName(partnerUid).ifBlank {
+                        userCache[partnerUid]?.get("name") as? String
+                            ?: chat["partnerName"] as? String
+                            ?: ""
+                    }
                 }
 
                 val matchesSearch = name.contains(searchQuery, ignoreCase = true)
@@ -812,14 +894,16 @@ fun ChatListScreen(
             chats.filter { archivedIds.contains(it["chatId"] as? String ?: "") }
                 .sortedByDescending { it["updatedAt"] as? Long ?: 0L }
         }
-        val archivePreview = remember(archivedChats, userCache) {
+        val archivePreview = remember(archivedChats, userCache, savedContactOverrides) {
             archivedChats.take(3).joinToString(", ") { chat ->
                 if (chat["isGroup"] as? Boolean == true) {
                     chat["groupName"] as? String ?: ""
                 } else {
                     val partnerUid = chat["partnerUid"] as? String ?: ""
-                    val cachedName = userCache[partnerUid]?.get("name") as? String
-                    cachedName ?: chat["partnerName"] as? String ?: ""
+                    localContactName(partnerUid).ifBlank {
+                        val cachedName = userCache[partnerUid]?.get("name") as? String
+                        cachedName ?: chat["partnerName"] as? String ?: ""
+                    }
                 }
             }
         }
@@ -979,7 +1063,7 @@ fun ChatListScreen(
                             if (sidebarLayoutPrefs.showQuickActions) {
                                 DrawerActionRow(
                                     icon = Icons.Default.GroupAdd,
-                                    iconTint = MayasTheme.GlowPurple,
+                                    iconTint = MayasTheme.Accent,
                                     label = stringResource(R.string.create_group),
                                     onClick = {
                                         coroutineScope.launch { drawerState.close() }
@@ -990,7 +1074,7 @@ fun ChatListScreen(
                                 )
                                 DrawerActionRow(
                                     icon = Icons.Default.Campaign,
-                                    iconTint = MayasTheme.GlowPurple,
+                                    iconTint = MayasTheme.Accent,
                                     label = stringResource(R.string.create_channel),
                                     onClick = {
                                         coroutineScope.launch { drawerState.close() }
@@ -1003,7 +1087,7 @@ fun ChatListScreen(
                                 val inviteFriendShareText = stringResource(R.string.invite_friend_share_text)
                                 DrawerActionRow(
                                     icon = Icons.Default.PersonAdd,
-                                    iconTint = MayasTheme.GlowPurple,
+                                    iconTint = MayasTheme.Accent,
                                     label = inviteFriendLabel,
                                     onClick = {
                                         coroutineScope.launch { drawerState.close() }
@@ -1020,7 +1104,7 @@ fun ChatListScreen(
                                 )
                                 DrawerActionRow(
                                     icon = Icons.Default.Contacts,
-                                    iconTint = MayasTheme.GlowPurple,
+                                    iconTint = MayasTheme.Accent,
                                     label = stringResource(R.string.find_contacts_action),
                                     onClick = {
                                         coroutineScope.launch { drawerState.close() }
@@ -1034,7 +1118,7 @@ fun ChatListScreen(
                             if (!homeLayoutPrefs.showAddFriendButton) {
                                 DrawerActionRow(
                                     icon = Icons.Default.PersonAdd,
-                                    iconTint = MayasTheme.GlowPurple,
+                                    iconTint = MayasTheme.Accent,
                                     label = stringResource(R.string.new_chat),
                                     onClick = {
                                         coroutineScope.launch { drawerState.close() }
@@ -1061,7 +1145,7 @@ fun ChatListScreen(
                             if (sidebarLayoutPrefs.showMuteAllButton) {
                                 DrawerActionRow(
                                     icon = if (muteState.massActive) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
-                                    iconTint = if (muteState.massActive) MayasTheme.GlowPurple else MayasTheme.TextSecondary,
+                                    iconTint = if (muteState.massActive) MayasTheme.Accent else MayasTheme.TextSecondary,
                                     label = stringResource(
                                         if (muteState.massActive) R.string.unmute_all_chats else R.string.mute_all_chats
                                     ),
@@ -1120,15 +1204,19 @@ fun ChatListScreen(
                                     pinnedChats.forEach { pinnedChat ->
                                         val pinnedChatId = pinnedChat["chatId"] as? String ?: return@forEach
                                         val isGroupChat = pinnedChat["isGroup"] as? Boolean ?: false
+                                        val pinnedPartnerUid = pinnedChat["partnerUid"] as? String ?: ""
+                                        val pinnedContactOverride = savedContactOverrides[pinnedPartnerUid]
+                                        val pinnedLocalName = localContactName(pinnedPartnerUid)
+                                        val pinnedLocalAvatar = pinnedContactOverride?.get("personalAvatarUrl").orEmpty()
                                         val displayName = if (isGroupChat) {
                                             pinnedChat["groupName"] as? String ?: stringResource(R.string.group_fallback_name)
                                         } else {
-                                            pinnedChat["partnerName"] as? String ?: stringResource(R.string.chat_generic)
+                                            pinnedLocalName.ifBlank { pinnedChat["partnerName"] as? String ?: stringResource(R.string.chat_generic) }
                                         }
                                         val avatarUrl = if (isGroupChat) {
                                             pinnedChat["groupAvatarUrl"] as? String
                                         } else {
-                                            pinnedChat["partnerAvatarUrl"] as? String
+                                            pinnedLocalAvatar.ifBlank { pinnedChat["partnerAvatarUrl"] as? String ?: "" }
                                         }
                                         val profileIcon = if (isGroupChat) {
                                             pinnedChat["groupIcon"] as? String ?: "groups"
@@ -1140,7 +1228,8 @@ fun ChatListScreen(
                                         } else {
                                             pinnedChat["partnerProfileGlow"] as? String ?: "purple"
                                         }
-                                        val useCustomAvatar = pinnedChat["useCustomAvatar"] as? Boolean ?: false
+                                        val useCustomAvatar = if (pinnedLocalAvatar.isNotBlank()) true
+                                            else pinnedChat["useCustomAvatar"] as? Boolean ?: false
 
                                         Row(
                                             modifier = Modifier
@@ -1234,7 +1323,7 @@ fun ChatListScreen(
                                                 .height(if (sidebarLayoutPrefs.compactMode) 40.dp else 48.dp)
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .background(
-                                                    if (isSelected) MayasTheme.GlowPurple.copy(alpha = 0.12f)
+                                                    if (isSelected) MayasTheme.Accent.copy(alpha = 0.12f)
                                                     else Color.Transparent
                                                 )
                                                 .combinedClickable {
@@ -1249,7 +1338,7 @@ fun ChatListScreen(
                                             Icon(
                                                 imageVector = folder.icon,
                                                 contentDescription = null,
-                                                tint = if (isSelected) MayasTheme.GlowPurple else MayasTheme.TextSecondary,
+                                                tint = if (isSelected) MayasTheme.Accent else MayasTheme.TextSecondary,
                                                 modifier = Modifier.size(if (sidebarLayoutPrefs.compactMode) 17.dp else 20.dp)
                                             )
                                             Text(
@@ -1285,14 +1374,14 @@ fun ChatListScreen(
                                                     modifier = Modifier
                                                         .clip(CircleShape)
                                                         .background(
-                                                            if (isSelected) MayasTheme.GlowPurple.copy(alpha = 0.2f)
+                                                            if (isSelected) MayasTheme.Accent.copy(alpha = 0.2f)
                                                             else MayasTheme.Surface.copy(alpha = 0.05f)
                                                         )
                                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                                 ) {
                                                     Text(
                                                         text = "$count",
-                                                        color = if (isSelected) MayasTheme.GlowPurple else MayasTheme.TextSecondary,
+                                                        color = if (isSelected) MayasTheme.Accent else MayasTheme.TextSecondary,
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold
                                                     )
@@ -1310,7 +1399,7 @@ fun ChatListScreen(
                                             .height(if (sidebarLayoutPrefs.compactMode) 40.dp else 48.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(
-                                                if (isSelected) MayasTheme.GlowPurple.copy(alpha = 0.12f)
+                                                if (isSelected) MayasTheme.Accent.copy(alpha = 0.12f)
                                                 else Color.Transparent
                                             )
                                             .combinedClickable(
@@ -1328,7 +1417,7 @@ fun ChatListScreen(
                                         Icon(
                                             imageVector = Icons.Default.Folder,
                                             contentDescription = null,
-                                            tint = if (isSelected) MayasTheme.GlowPurple else MayasTheme.TextSecondary,
+                                            tint = if (isSelected) MayasTheme.Accent else MayasTheme.TextSecondary,
                                             modifier = Modifier.size(if (sidebarLayoutPrefs.compactMode) 17.dp else 20.dp)
                                         )
                                         Text(
@@ -1346,14 +1435,14 @@ fun ChatListScreen(
                                                 modifier = Modifier
                                                     .clip(CircleShape)
                                                     .background(
-                                                        if (isSelected) MayasTheme.GlowPurple.copy(alpha = 0.2f)
+                                                        if (isSelected) MayasTheme.Accent.copy(alpha = 0.2f)
                                                         else MayasTheme.Surface.copy(alpha = 0.05f)
                                                     )
                                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
                                                     text = "$count",
-                                                    color = if (isSelected) MayasTheme.GlowPurple else MayasTheme.TextSecondary,
+                                                    color = if (isSelected) MayasTheme.Accent else MayasTheme.TextSecondary,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -1388,12 +1477,12 @@ fun ChatListScreen(
                                         Icon(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = null,
-                                            tint = MayasTheme.GlowPurple,
+                                            tint = MayasTheme.Accent,
                                             modifier = Modifier.size(if (sidebarLayoutPrefs.compactMode) 17.dp else 20.dp)
                                         )
                                         Text(
                                             text = stringResource(R.string.create_folder),
-                                            color = MayasTheme.GlowPurple,
+                                            color = MayasTheme.Accent,
                                             fontSize = if (sidebarLayoutPrefs.compactMode) 13.sp else 14.sp,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -1525,7 +1614,7 @@ fun ChatListScreen(
                             HeaderSection(
                                 progress = { headerState.progress },
                                 statusLabel = if (headerStatusActive) connectionLabel else null,
-                                statusColor = if (showMeshStatus) Color(0xFFFFC107) else glowColor,
+                                statusColor = if (showMeshStatus) MayasTheme.AccentLight else glowColor,
                                 statusSpinner = connectionState == ConnectionState.CONNECTING && !showMeshStatus,
                                 searchQuery = searchQuery,
                                 onSearchChange = { searchQuery = it },
@@ -1720,7 +1809,7 @@ fun ChatListScreen(
                                         }
                                     } else {
                                         val partnerUid = chat["partnerUid"] as? String ?: ""
-                                        val userData: Map<String, Any?> = userCache[partnerUid]
+                                        val baseUserData: Map<String, Any?> = userCache[partnerUid]
                                             ?: mapOf(
                                                 "name" to chat["partnerName"],
                                                 "avatarUrl" to chat["partnerAvatarUrl"],
@@ -1738,8 +1827,6 @@ fun ChatListScreen(
                                                 "emoji" to chat["partnerEmoji"],
                                                 "nameColor" to (chat["partnerNameColor"] ?: "gold"),
                                                 "isGroup" to false,
-
-
                                                 "verification" to com.dan1eidtj.data.VerificationInfo(
                                                     verified = chat["partnerVerified"] as? Boolean ?: false,
                                                     type = com.dan1eidtj.data.VerificationType.fromId(
@@ -1748,6 +1835,18 @@ fun ChatListScreen(
                                                     verifiedBy = (chat["partnerVerifiedBy"] as? String)?.ifBlank { null }
                                                 )
                                             )
+                                        val localContact = savedContactOverrides[partnerUid]
+                                        val localContactAvatar = localContact?.get("personalAvatarUrl").orEmpty()
+                                        val contactNameOverride = localContactName(partnerUid)
+                                        val userData: Map<String, Any?> = if (contactNameOverride.isNotBlank() || localContactAvatar.isNotBlank()) {
+                                            baseUserData.toMutableMap().apply {
+                                                if (contactNameOverride.isNotBlank()) put("name", contactNameOverride)
+                                                if (localContactAvatar.isNotBlank()) {
+                                                    put("avatarUrl", localContactAvatar)
+                                                    put("useCustomAvatar", true)
+                                                }
+                                            }
+                                        } else baseUserData
                                         val isOnline = isUserOnline(userData)
                                         val typingMap = userData["typing"] as? Map<*, *>
                                         val isTyping = typingMap?.get(chatId) == true
@@ -1818,7 +1917,7 @@ fun ChatListScreen(
                         myUid = myUid,
                         myProfileData = myProfileData,
                         connectionLabel = connectionLabel,
-                        glowColor = if (showMeshStatus) Color(0xFFFFC107) else glowColor,
+                        glowColor = if (showMeshStatus) MayasTheme.AccentLight else glowColor,
                         pulseScale = { pulseScaleState.value },
                         onOpenProfile = onOpenProfile,
                         onOpenSettings = onOpenSettings,
@@ -1980,7 +2079,7 @@ private fun SidebarBuiltinFolderManagerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.done_action), color = MayasTheme.GlowPurple)
+                Text(stringResource(R.string.done_action), color = MayasTheme.Accent)
             }
         },
         containerColor = MayasTheme.Surface
@@ -2076,7 +2175,7 @@ fun FolderEditorDialog(
                 onClick = { if (name.isNotBlank()) onSave(name.trim(), selectedChatIds) },
                 enabled = name.isNotBlank()
             ) {
-                Text(stringResource(R.string.save), color = MayasTheme.GlowPurple, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.save), color = MayasTheme.Accent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -2125,7 +2224,7 @@ fun ChatSearchField(searchQuery: String, onSearchChange: (String) -> Unit) {
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MayasTheme.SurfaceVariant.copy(alpha = 0.4f),
             unfocusedContainerColor = MayasTheme.SurfaceVariant.copy(alpha = 0.2f),
-            focusedBorderColor = MayasTheme.GlowPurple.copy(alpha = 0.35f),
+            focusedBorderColor = MayasTheme.Accent.copy(alpha = 0.35f),
             unfocusedBorderColor = MayasTheme.Outline
         )
     )
@@ -2178,7 +2277,7 @@ fun HeaderSelection(
             ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.pin_selected_to_sidebar)) },
-                    leadingIcon = { Icon(Icons.Default.Dashboard, null, tint = MayasTheme.GlowPurple) },
+                    leadingIcon = { Icon(Icons.Default.Dashboard, null, tint = MayasTheme.Accent) },
                     onClick = { showActions = false; onPinToSidebar() }
                 )
                 if (onToggleArchive != null) {
@@ -2194,7 +2293,7 @@ fun HeaderSelection(
                             Icon(
                                 if (isArchiveMode) Icons.Default.Unarchive else Icons.Default.Archive,
                                 null,
-                                tint = MayasTheme.GlowPurple
+                                tint = MayasTheme.Accent
                             )
                         },
                         onClick = { showActions = false; onToggleArchive() }
@@ -2218,7 +2317,7 @@ fun HeaderSelection(
                             Icon(
                                 if (isSelectionMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
                                 null,
-                                tint = MayasTheme.GlowPurple
+                                tint = MayasTheme.Accent
                             )
                         },
                         onClick = { showActions = false; onToggleMute() }
@@ -2237,7 +2336,7 @@ fun HeaderSelection(
                             Icon(
                                 if (massMuteActive) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
                                 null,
-                                tint = MayasTheme.GlowPurple
+                                tint = MayasTheme.Accent
                             )
                         },
                         onClick = { showActions = false; onToggleMassMute() }
@@ -2261,7 +2360,8 @@ private fun ChannelTagInline(label: String, style: String) {
         "green" -> Color(0xFF20A46B)
         "gold" -> Color(0xFFC08A16)
         "red" -> Color(0xFFD64A58)
-        else -> MayasTheme.GlowPurple
+        "purple" -> MayasTheme.GlowPurple
+        else -> MayasTheme.Accent
     }
     Box(
         modifier = Modifier
@@ -2362,7 +2462,7 @@ fun ChatItemNew(
                             .align(Alignment.BottomEnd)
                             .size(13.dp)
                             .clip(CircleShape)
-                            .background(MayasTheme.GlowGreen)
+                            .background(MayasTheme.Online)
                             .border(1.5.dp, MayasTheme.Background, CircleShape)
                             .offset(x = 2.dp, y = 2.dp)
                     )
@@ -2443,7 +2543,7 @@ fun ChatItemNew(
                             Icon(
                                 imageVector = Icons.Default.PushPin,
                                 contentDescription = stringResource(R.string.pinned_indicator),
-                                tint = MayasTheme.GlowPurple,
+                                tint = MayasTheme.Accent,
                                 modifier = Modifier.size(12.dp)
                             )
                         }
@@ -2478,10 +2578,10 @@ fun ChatItemNew(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            TypingIndicator(dotColor = MayasTheme.GlowPurple)
+                            TypingIndicator(dotColor = MayasTheme.Accent)
                             Text(
                                 text = stringResource(R.string.typing),
-                                color = MayasTheme.GlowPurple,
+                                color = MayasTheme.Accent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -2536,7 +2636,7 @@ fun ChatItemNew(
                             ) { count ->
                                 Text(
                                     text = "$count",
-                                    color = Color.White,
+                                    color = MayasTheme.OnAccent,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -2890,14 +2990,14 @@ fun BottomProfileBar(
                                 .offset(x = (-2).dp, y = 2.dp)
                                 .size(if (unreadNotificationsCount > 9) 16.dp else 14.dp)
                                 .clip(CircleShape)
-                                .background(MayasTheme.GlowPurple)
+                                .background(MayasTheme.Accent)
                                 .border(1.5.dp, MayasTheme.Background, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             if (unreadNotificationsCount > 9) {
                                 Text(
                                     text = "9+",
-                                    color = Color.White,
+                                    color = MayasTheme.OnAccent,
                                     fontSize = 8.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -2924,9 +3024,9 @@ fun ShimmerChatItem() {
     )
 
     val shimmerColors = listOf(
-        Color(0xFF1E1E26),
-        Color(0xFF2C2C38),
-        Color(0xFF1E1E26),
+        MayasTheme.SurfaceVariant.copy(alpha = 0.75f),
+        MayasTheme.SurfaceVariant.copy(alpha = 0.45f),
+        MayasTheme.SurfaceVariant.copy(alpha = 0.75f),
     )
 
     val brush = Brush.linearGradient(
@@ -3051,7 +3151,7 @@ fun UserSearchDialog(
 
                 Surface(
                     onClick = onCreateGroup,
-                    color = MayasTheme.GlowPurple.copy(alpha = 0.1f),
+                    color = MayasTheme.Accent.copy(alpha = 0.1f),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
                 ) {
@@ -3060,16 +3160,16 @@ fun UserSearchDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(Icons.Default.Groups, null, tint = MayasTheme.GlowPurple)
+                        Icon(Icons.Default.Groups, null, tint = MayasTheme.Accent)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.create_group), color = MayasTheme.GlowPurple, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.create_group), color = MayasTheme.Accent, fontWeight = FontWeight.Bold)
                     }
                 }
 
 
                 Surface(
                     onClick = onCreateChannel,
-                    color = MayasTheme.GlowPurple.copy(alpha = 0.1f),
+                    color = MayasTheme.Accent.copy(alpha = 0.1f),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
                 ) {
@@ -3078,9 +3178,9 @@ fun UserSearchDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(Icons.Default.Campaign, null, tint = MayasTheme.GlowPurple)
+                        Icon(Icons.Default.Campaign, null, tint = MayasTheme.Accent)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.create_channel), color = MayasTheme.GlowPurple, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.create_channel), color = MayasTheme.Accent, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -3102,7 +3202,7 @@ fun UserSearchDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MayasTheme.Background,
                         unfocusedContainerColor = MayasTheme.SurfaceVariant.copy(alpha = 0.5f),
-                        focusedBorderColor = MayasTheme.GlowPurple,
+                        focusedBorderColor = MayasTheme.Accent,
                         unfocusedBorderColor = MayasTheme.Outline
                     )
                 )
@@ -3110,7 +3210,7 @@ fun UserSearchDialog(
                 Spacer(Modifier.height(16.dp))
 
                 if (isSearching) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp).align(Alignment.CenterHorizontally), color = MayasTheme.GlowPurple)
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp).align(Alignment.CenterHorizontally), color = MayasTheme.Accent)
                 } else {
                     if (foundUser != null) {
                         val user = foundUser ?: emptyMap()
@@ -3152,7 +3252,7 @@ fun UserSearchDialog(
                                 },
                                 enabled = userUid != myUid,
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.GlowPurple)
+                                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
                             ) {
                                 Text(if (userUid == myUid) stringResource(R.string.it_is_you) else stringResource(R.string.write_message))
                             }
@@ -3217,10 +3317,10 @@ fun UserSearchDialog(
                                 },
                                 enabled = !isJoiningChannel,
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.GlowPurple)
+                                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
                             ) {
                                 if (isJoiningChannel) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MayasTheme.OnAccent, strokeWidth = 2.dp)
                                 } else {
                                     Text(if (alreadyIn) stringResource(R.string.open) else stringResource(R.string.subscribe))
                                 }
@@ -3268,9 +3368,14 @@ fun formatTimestamp(millis: Long, yesterdayLabel: String): String {
 }
 
 fun checkInternet(context: Context): Boolean {
-    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-    val network = cm.activeNetwork ?: return false
-    val capabilities = cm.getNetworkCapabilities(network) ?: return false
-    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+        ?: return false
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+
+    // NET_CAPABILITY_VALIDATED only means Android's own connectivity probe succeeded.
+    // It can be false behind VPNs, private DNS, carrier filters or restricted probes,
+    // even while Mayas can reach Firebase. Actual backend availability is confirmed
+    // separately by Firestore's server-backed snapshot listener.
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }

@@ -442,7 +442,7 @@ fun GlobalSearchScreen(
             }
             vm.isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MayasTheme.GlowPurple)
+                    CircularProgressIndicator(color = MayasTheme.Accent)
                 }
             }
             vm.errorText != null -> {
@@ -572,7 +572,7 @@ fun GlobalSearchScreen(
 private fun SearchSectionHeader(text: String) {
     Text(
         text = text,
-        color = MayasTheme.GlowPurple,
+        color = MayasTheme.Accent,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -609,7 +609,7 @@ private fun SearchResultRow(
                     modifier = Modifier.fillMaxSize().clip(CircleShape)
                 )
             } else {
-                Icon(icon, null, tint = MayasTheme.GlowPurple, modifier = Modifier.size(20.dp))
+                Icon(icon, null, tint = MayasTheme.Accent, modifier = Modifier.size(20.dp))
             }
         }
         Column(modifier = Modifier.weight(1f)) {

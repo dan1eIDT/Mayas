@@ -1,7 +1,7 @@
 package com.dan1eidtj.mayas.mesh
 
 internal object MeshRetryPolicy {
-    private val delaysMs = longArrayOf(2_000L, 5_000L, 10_000L, 20_000L, 40_000L, 60_000L)
+    private val delaysMs = longArrayOf(2_000L, 5_000L, 10_000L, 20_000L, 40_000L, 300_000L)
 
     fun delayMs(attempt: Int): Long = delaysMs[attempt.coerceIn(0, delaysMs.lastIndex)]
 

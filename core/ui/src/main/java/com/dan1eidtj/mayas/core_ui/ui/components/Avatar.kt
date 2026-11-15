@@ -108,7 +108,7 @@ fun MayasAvatar(
                             Brush.verticalGradient(
                                 listOf(
                                     glowColor.copy(alpha = 0.8f),
-                                    Color(0xFF1E1F22)
+                                    MayasTheme.SurfaceVariant
                                 )
                             )
                         )

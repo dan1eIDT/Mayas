@@ -412,6 +412,9 @@
     <string name="mesh_grant_permissions">Grant permissions</string>
     <string name="mesh_diagnostics">Diagnostics</string>
     <string name="mesh_state_label">State</string>
+    <string name="mesh_background_service">Background service</string>
+    <string name="mesh_background_active">Running</string>
+    <string name="mesh_background_inactive">Not running</string>
     <string name="mesh_reason_label">Mode</string>
     <string name="mesh_internet_label">Internet</string>
     <string name="mesh_yes">Yes</string>

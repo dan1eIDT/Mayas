@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -78,6 +79,8 @@ import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
 import com.dan1eidtj.mayas.core_ui.ui.components.FullScreenImageViewer
 import com.dan1eidtj.mayas.core_ui.ui.components.MayasAvatar
 import com.dan1eidtj.data.readBooleanPreference
+import com.dan1eidtj.data.ContactsRepository
+import com.dan1eidtj.data.MatchedContact
 import com.dan1eidtj.data.ItemType
 import com.dan1eidtj.data.BackendApi
 import com.dan1eidtj.data.Rank
@@ -159,6 +162,7 @@ fun ProfileScreen(
     onNavigateToCredits: () -> Unit,
     onNavigateToCustomization: () -> Unit,
     onNavigateToGroupMembers: (String) -> Unit = {},
+    onPhoneNumberSaved: (() -> Unit)? = null,
 ) {
     val currentMyUid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     val finalId = targetId ?: currentMyUid
@@ -209,6 +213,25 @@ fun ProfileScreen(
     var username by remember { mutableStateOf("") }
     var additionalUsernames by remember { mutableStateOf<List<String>>(emptyList()) }
     var avatar by remember { mutableStateOf("") }
+    var remoteProfileName by remember(finalId) { mutableStateOf("") }
+    var remoteProfileAvatarUrl by remember(finalId) { mutableStateOf("") }
+    var remoteProfileUsesCustomAvatar by remember(finalId) { mutableStateOf(true) }
+    var localContactDisplayName by remember(finalId) { mutableStateOf("") }
+    var localContactFirstName by remember(finalId) { mutableStateOf("") }
+    var localContactLastName by remember(finalId) { mutableStateOf("") }
+    var localContactNote by remember(finalId) { mutableStateOf("") }
+    var localContactDeviceName by remember(finalId) { mutableStateOf("") }
+    var localContactPhotoUrl by remember(finalId) { mutableStateOf("") }
+    var isSavedContact by remember(finalId, currentMyUid) { mutableStateOf(false) }
+    var isContactActionLoading by remember(finalId, currentMyUid) { mutableStateOf(false) }
+    var showAddContactNameDialog by remember(finalId, currentMyUid) { mutableStateOf(false) }
+    var newContactDisplayName by remember(finalId, currentMyUid) { mutableStateOf("") }
+    var showEditSavedContactDialog by remember(finalId, currentMyUid) { mutableStateOf(false) }
+    var editedContactFirstName by remember(finalId, currentMyUid) { mutableStateOf("") }
+    var editedContactLastName by remember(finalId, currentMyUid) { mutableStateOf("") }
+    var editedContactNote by remember(finalId, currentMyUid) { mutableStateOf("") }
+    var isProfileContactBusy by remember(finalId, currentMyUid) { mutableStateOf(false) }
+    var profileContactPhotoAction by remember(finalId, currentMyUid) { mutableStateOf("") }
     var bannerUrl by remember { mutableStateOf("") }
     var bannerStyle by remember { mutableStateOf("none") }
     var bannerPlacement by remember { mutableStateOf("PROFILE_ONLY") }
@@ -436,6 +459,51 @@ fun ProfileScreen(
         }
     }
 
+    DisposableEffect(finalId, currentMyUid, isGroup, isMyProfile) {
+        if (isGroup || isMyProfile || finalId.isBlank() || currentMyUid.isBlank()) {
+            localContactDisplayName = ""
+            localContactFirstName = ""
+            localContactLastName = ""
+            localContactNote = ""
+            localContactDeviceName = ""
+            localContactPhotoUrl = ""
+            isSavedContact = false
+            showAddContactNameDialog = false
+            showEditSavedContactDialog = false
+            onDispose { }
+        } else {
+            val registration = vm.db.collection("users").document(currentMyUid)
+                .collection("private").document("savedContacts")
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w("ProfileScreen", "Не удалось обновить локальные данные контакта", error)
+                        return@addSnapshotListener
+                    }
+                    val contacts = snapshot?.get("contacts") as? Map<*, *>
+                    val contact = contacts?.get(finalId) as? Map<*, *>
+                    isSavedContact = contact != null
+                    val firstName = contact?.get("customFirstName") as? String ?: ""
+                    val lastName = contact?.get("customLastName") as? String ?: ""
+                    val fullName = listOf(firstName.trim(), lastName.trim())
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                    localContactFirstName = firstName
+                    localContactLastName = lastName
+                    localContactNote = (contact?.get("note") as? String).orEmpty()
+                    localContactDeviceName = (contact?.get("deviceName") as? String).orEmpty()
+                    localContactDisplayName = fullName.ifBlank {
+                        (contact?.get("customName") as? String).orEmpty().trim()
+                            .ifBlank { localContactDeviceName }
+                    }
+                    localContactPhotoUrl = (contact?.get("personalAvatarUrl") as? String).orEmpty()
+                    name = localContactDisplayName.ifBlank { remoteProfileName }
+                    avatar = localContactPhotoUrl.ifBlank { remoteProfileAvatarUrl }
+                    useCustomAvatar = if (localContactPhotoUrl.isNotBlank()) true else remoteProfileUsesCustomAvatar
+                }
+            onDispose { registration.remove() }
+        }
+    }
+
     fun openDirectChatFromProfile() {
         if (currentMyUid.isBlank() || finalId.isBlank() || currentMyUid == finalId) return
         chatListVM.openOrCreateDirectChat(
@@ -450,6 +518,156 @@ fun ProfileScreen(
             },
             onReady = { chatId -> onNavigateToChat(chatId, null) }
         )
+    }
+
+    val handleContactToggle: () -> Unit = {
+        if (!isGroup && !isMyProfile && currentMyUid.isNotBlank() && finalId.isNotBlank() &&
+            finalId != currentMyUid && !isContactActionLoading
+        ) {
+            if (isSavedContact) {
+                isContactActionLoading = true
+                coroutineScope.launch {
+                    try {
+                        ContactsRepository.removeContact(currentMyUid, finalId)
+                        isSavedContact = false
+                        localContactDisplayName = ""
+                        localContactFirstName = ""
+                        localContactLastName = ""
+                        localContactNote = ""
+                        localContactDeviceName = ""
+                        localContactPhotoUrl = ""
+                        name = remoteProfileName
+                        avatar = remoteProfileAvatarUrl
+                        useCustomAvatar = remoteProfileUsesCustomAvatar
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.profile_contact_removed),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e("ProfileScreen", "Не удалось изменить список контактов", e)
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.profile_contact_action_failed),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } finally {
+                        isContactActionLoading = false
+                    }
+                }
+            } else {
+                newContactDisplayName = remoteProfileName.ifBlank { name }
+                    .takeIf { it != loadingLabel }.orEmpty()
+                showAddContactNameDialog = true
+            }
+        }
+    }
+
+    val openSavedContactEditor: () -> Unit = {
+        if (isSavedContact && !isProfileContactBusy) {
+            editedContactFirstName = localContactFirstName.ifBlank {
+                localContactDisplayName.ifBlank { remoteProfileName }
+            }
+            editedContactLastName = localContactLastName
+            editedContactNote = localContactNote
+            showEditSavedContactDialog = true
+        }
+    }
+
+    val confirmAddContact: () -> Unit = {
+        val contactName = newContactDisplayName.trim()
+        if (contactName.isBlank()) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.profile_contact_name_required),
+                Toast.LENGTH_SHORT
+            ).show()
+        } else if (!isContactActionLoading) {
+            isContactActionLoading = true
+            coroutineScope.launch {
+                try {
+                    ContactsRepository.saveContact(
+                        myUid = currentMyUid,
+                        contact = MatchedContact(
+                            uid = finalId,
+                            deviceName = "",
+                            name = remoteProfileName.ifBlank { name },
+                            username = username,
+                            avatarUrl = remoteProfileAvatarUrl,
+                            phone = phone
+                        ),
+                        customName = contactName
+                    )
+                    isSavedContact = true
+                    localContactDisplayName = contactName
+                    localContactFirstName = ""
+                    localContactLastName = ""
+                    localContactNote = ""
+                    name = contactName
+                    showAddContactNameDialog = false
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.profile_contact_added),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ProfileScreen", "Не удалось добавить контакт", e)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.profile_contact_action_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } finally {
+                    isContactActionLoading = false
+                }
+            }
+        }
+    }
+
+    val confirmSavedContactEdit: () -> Unit = {
+        if (!isProfileContactBusy && isSavedContact) {
+            isProfileContactBusy = true
+            coroutineScope.launch {
+                try {
+                    ContactsRepository.updateContactDetails(
+                        myUid = currentMyUid,
+                        contactUid = finalId,
+                        firstName = editedContactFirstName,
+                        lastName = editedContactLastName,
+                        note = editedContactNote
+                    )
+                    localContactFirstName = editedContactFirstName.trim()
+                    localContactLastName = editedContactLastName.trim()
+                    localContactNote = editedContactNote.trim()
+                    localContactDisplayName = listOf(localContactFirstName, localContactLastName)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                        .ifBlank { localContactDeviceName }
+                    name = localContactDisplayName.ifBlank { remoteProfileName }
+                    showEditSavedContactDialog = false
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.profile_contact_updated),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ProfileScreen", "Не удалось сохранить контакт", e)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.profile_contact_action_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } finally {
+                    isProfileContactBusy = false
+                }
+            }
+        }
     }
 
     val handleBlockToggle: () -> Unit = {
@@ -475,14 +693,17 @@ fun ProfileScreen(
         }
     }
 
-    DisposableEffect(currentMyUid) {
+    DisposableEffect(currentMyUid, isMyProfile) {
         if (currentMyUid.isBlank()) {
             myActiveChannelTag = null
+            if (isMyProfile) profileActiveChannelTag = null
             onDispose { }
         } else {
             val registration = vm.db.collection("users").document(currentMyUid)
                 .addSnapshotListener { snapshot, _ ->
-                    myActiveChannelTag = channelTagFrom(snapshot?.get("activeChannelTag"))
+                    val activeTag = channelTagFrom(snapshot?.get("activeChannelTag"))
+                    myActiveChannelTag = activeTag
+                    if (isMyProfile) profileActiveChannelTag = activeTag
                 }
             onDispose { registration.remove() }
         }
@@ -625,7 +846,8 @@ fun ProfileScreen(
                             vm.user?.metadata?.creationTimestamp?.takeIf { it > 0L }?.let { Date(it) }
                         } else null
                         userCreatedAt = storedCreatedAt ?: authCreatedAt
-                        name = data["name"] as? String ?: noNameLabel
+                        remoteProfileName = data["name"] as? String ?: noNameLabel
+                        name = localContactDisplayName.ifBlank { remoteProfileName }
                         username = data["username"] as? String ?: ""
                         additionalUsernames = (data["additionalUsernames"] as? List<*>)
                             ?.filterIsInstance<String>()?.distinct().orEmpty()
@@ -663,10 +885,12 @@ fun ProfileScreen(
                         val photoAllowed = isMyProfile ||
                                 (data["privacy_photo"] as? String ?: "all") == "all"
 
-                        avatar = if (photoAllowed) data["avatarUrl"] as? String ?: "" else ""
-                        useCustomAvatar = if (photoAllowed) {
+                        remoteProfileAvatarUrl = if (photoAllowed) data["avatarUrl"] as? String ?: "" else ""
+                        remoteProfileUsesCustomAvatar = if (photoAllowed) {
                             data["useCustomAvatar"] as? Boolean ?: true
                         } else false
+                        avatar = localContactPhotoUrl.ifBlank { remoteProfileAvatarUrl }
+                        useCustomAvatar = if (localContactPhotoUrl.isNotBlank()) true else remoteProfileUsesCustomAvatar
 
                         isOnline = if (lastSeenAllowed) isUserOnline(data) else false
                         val status = data["status"] as? Map<String, Any>
@@ -691,6 +915,61 @@ fun ProfileScreen(
         uri?.let {
             imageEditPurpose = "avatar"
             imageToEditUri = it
+        }
+    }
+
+    val profileContactPhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        val action = profileContactPhotoAction
+        profileContactPhotoAction = ""
+        if (uri != null && action.isNotBlank() && isSavedContact) {
+            coroutineScope.launch {
+                isProfileContactBusy = true
+                try {
+                    when (action) {
+                        "personal" -> {
+                            val photoUrl = ContactsRepository.uploadPersonalContactPhoto(
+                                myUid = currentMyUid,
+                                contactUid = finalId,
+                                imageUri = uri
+                            )
+                            localContactPhotoUrl = photoUrl
+                            avatar = photoUrl
+                            useCustomAvatar = true
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.profile_contact_photo_updated),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        "suggest" -> {
+                            ContactsRepository.suggestContactPhoto(
+                                myUid = currentMyUid,
+                                contactUid = finalId,
+                                imageUri = uri
+                            )
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.profile_contact_photo_suggested),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        else -> Unit
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ProfileScreen", "Не удалось обработать фотографию контакта", e)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.profile_contact_action_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } finally {
+                    isProfileContactBusy = false
+                }
+            }
         }
     }
 
@@ -811,6 +1090,37 @@ fun ProfileScreen(
         }
     }
 
+    fun toggleMyChannelTag(tag: ChannelTagUi) {
+        if (!isMyProfile || isGroup || currentMyUid.isBlank() || isChannelTagBusy) return
+        val isActive = profileActiveChannelTag?.let { active ->
+            active.channelId == tag.channelId &&
+                    (active.tagId.isBlank() || tag.tagId.isBlank() || active.tagId == tag.tagId)
+        } == true
+        isChannelTagBusy = true
+        coroutineScope.launch {
+            try {
+                if (isActive) {
+                    BackendApi.releaseChannelTag(tag.channelId)
+                    profileActiveChannelTag = null
+                    myActiveChannelTag = null
+                    Toast.makeText(context, context.getString(R.string.channel_tag_removed), Toast.LENGTH_SHORT).show()
+                } else {
+                    BackendApi.claimChannelTag(tag.channelId)
+                    profileActiveChannelTag = tag
+                    myActiveChannelTag = tag
+                    Toast.makeText(context, context.getString(R.string.channel_tag_claimed), Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ProfileScreen", "Не удалось изменить активный тег канала", e)
+                Toast.makeText(context, context.getString(R.string.channel_tag_action_failed), Toast.LENGTH_SHORT).show()
+            } finally {
+                isChannelTagBusy = false
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MayasTheme.Background,
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
@@ -831,547 +1141,563 @@ fun ProfileScreen(
         )
         val floatingProgress = remember(profileHeaderState) { { profileHeaderState.progress } }
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-        LazyColumn(
-            state = profileListState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = listTopPad)
-                .nestedScroll(profileHeaderState.connection),
-            contentPadding = PaddingValues(bottom = 40.dp)
-        ) {
-            item {
-                ProfileHeader(
-                    headerState = profileHeaderState,
-                    bannerUrl = bannerUrl,
-                    bannerStyle = bannerStyle,
-                    bannerPlacement = bannerPlacement,
-                    onBannerClick = { bannerLauncher.launch("image/*") },
-                    onBannerStyleChange = { style -> updateProfileBannerStyle(style) },
-                    onBannerPlacementChange = { placement -> updateProfileBannerPlacement(placement) },
-                    isBannerUploading = isUploadingBanner,
-                    balance = balance,
-                    showBalance = showBalance,
-                    name = name,
-                    avatar = avatar,
-                    profileIcon = profileIcon,
-                    glowColor = glowColor,
-                    isPremium = isPremium,
-                    useCustomAvatar = useCustomAvatar,
-                    avatarFrame = avatarFrame,
-                    isEditing = isEditing,
-                    emojiStatus = if (statusTagDisplayMode == "TAG_ONLY") "" else emojiStatus,
-                    activeTag = profileActiveChannelTag,
-                    statusTagDisplayMode = statusTagDisplayMode,
-                    onStatusTagDisplayModeChange = { statusTagDisplayMode = it },
-                    verifiedIcon = verifiedIcon,
-                    isGroup = isGroup,
-                    isChannel = isChannel,
-                    membersCount = membersUids.size,
-                    username = username,
-                    additionalUsernames = additionalUsernames,
-                    lastSeenText = lastSeenText,
-                    isOnline = isOnline,
-                    nameColor = nameColor,
-                    isUsernameAvailable = isUsernameAvailable,
-                    isCheckingUsername = isCheckingUsername,
-                    onAvatarClick = { showImagePicker = true },
-                    onAvatarView = {
-                        val resolved = when {
-                            avatar.startsWith("http") -> avatar
-                            else -> null
-                        }
-                        if (resolved != null) {
-                            fullScreenAvatarUrl = resolved
-                        } else {
-                            coroutineScope.launch {
-                                fullScreenAvatarUrl = MediaFileCache.resolveModel(context, avatar)
-                            }
-                        }
-                    },
-                    onNameChange = { name = it },
-                    onUsernameChange = { username = it },
-                    onDescChange = { desc = it },
-                    desc = desc,
-                    onMembersClick = { showGroupMembers = true },
-                    isMyProfile = isMyProfile,
-                    phone = phone,
-                    onPhoneChange = { phone = it },
-                    verification = verification,
-                    onVerificationClick = { showVerificationDialog = true },
-                    rank = profileRank
-                )
-            }
-
-            if (!isEditing && !isGroup && !isMyProfile && statusTagDisplayMode != "STATUS_ONLY") {
-                profileActiveChannelTag?.let { activeTag ->
-                    item {
-                        ActiveChannelTagCard(
-                            tag = activeTag,
-                            canRemove = isMyProfile,
-                            isBusy = isChannelTagBusy,
-                            onRemove = {
-                                if (!isChannelTagBusy) {
-                                    isChannelTagBusy = true
-                                    coroutineScope.launch {
-                                        try {
-                                            BackendApi.releaseChannelTag(activeTag.channelId)
-                                            profileActiveChannelTag = null
-                                            Toast.makeText(context, context.getString(R.string.channel_tag_removed), Toast.LENGTH_SHORT).show()
-                                        } catch (e: Exception) {
-                                            Log.w("ProfileScreen", "Не удалось убрать тег канала", e)
-                                            Toast.makeText(context, context.getString(R.string.channel_tag_action_failed), Toast.LENGTH_SHORT).show()
-                                        } finally {
-                                            isChannelTagBusy = false
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-
-            if (!isEditing) {
-                steamGameName?.takeIf { steamDisplayMode != "HIDDEN" }?.let { gameName ->
-                    item {
-                        if (steamDisplayMode == "TEXT") {
-                            Text(
-                                stringResource(R.string.steam_playing_now, gameName),
-                                color = MayasTheme.TextSecondary,
-                                fontSize = 13.sp,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF1B2838))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.SportsEsports, null, tint = Color(0xFF66C0F4), modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    stringResource(R.string.steam_playing_now, gameName),
-                                    color = Color.White,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-                    }
-                }
+            LazyColumn(
+                state = profileListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = listTopPad)
+                    .nestedScroll(profileHeaderState.connection),
+                contentPadding = PaddingValues(bottom = 40.dp)
+            ) {
                 item {
-                    ProfileInfoSection(
-                        isGroup = isGroup, isChannel = isChannel, desc = desc, username = username,
-                        membersCount = membersUids.size, messagesSent = messagesSent, adsViewed = adsViewed,
-                        groupCreatedAt = groupCreatedAt, userCreatedAt = userCreatedAt, isGroupAdmin = isGroupAdmin,
-                        showStats = isGroup || showStats,
-                        showRegistrationDate = isGroup || showRegistrationDate,
-                        showMessageStats = isGroup || showMessageStats,
-                        showAdStats = isGroup || showAdStats,
-                        onUsernameClick = {
-                            val link = "@$username"
-                            val clip = ClipData.newPlainText("MayasUN", link)
-                            val clipboard =
-                                context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(clip)
-                            Toast.makeText(context, linkCopiedText, Toast.LENGTH_SHORT).show()
+                    ProfileHeader(
+                        headerState = profileHeaderState,
+                        bannerUrl = bannerUrl,
+                        bannerStyle = bannerStyle,
+                        bannerPlacement = bannerPlacement,
+                        onBannerClick = { bannerLauncher.launch("image/*") },
+                        onBannerStyleChange = { style -> updateProfileBannerStyle(style) },
+                        onBannerPlacementChange = { placement -> updateProfileBannerPlacement(placement) },
+                        isBannerUploading = isUploadingBanner,
+                        balance = balance,
+                        showBalance = showBalance,
+                        name = name,
+                        avatar = avatar,
+                        profileIcon = profileIcon,
+                        glowColor = glowColor,
+                        isPremium = isPremium,
+                        useCustomAvatar = useCustomAvatar,
+                        avatarFrame = avatarFrame,
+                        isEditing = isEditing,
+                        emojiStatus = if (statusTagDisplayMode == "TAG_ONLY") "" else emojiStatus,
+                        activeTag = profileActiveChannelTag,
+                        statusTagDisplayMode = statusTagDisplayMode,
+                        onStatusTagDisplayModeChange = { statusTagDisplayMode = it },
+                        verifiedIcon = verifiedIcon,
+                        isGroup = isGroup,
+                        isChannel = isChannel,
+                        membersCount = membersUids.size,
+                        username = username,
+                        additionalUsernames = additionalUsernames,
+                        lastSeenText = lastSeenText,
+                        isOnline = isOnline,
+                        nameColor = nameColor,
+                        isUsernameAvailable = isUsernameAvailable,
+                        isCheckingUsername = isCheckingUsername,
+                        onAvatarClick = { showImagePicker = true },
+                        onAvatarView = {
+                            val resolved = when {
+                                avatar.startsWith("http") -> avatar
+                                else -> null
+                            }
+                            if (resolved != null) {
+                                fullScreenAvatarUrl = resolved
+                            } else {
+                                coroutineScope.launch {
+                                    fullScreenAvatarUrl = MediaFileCache.resolveModel(context, avatar)
+                                }
+                            }
                         },
+                        onNameChange = { name = it },
+                        onUsernameChange = { username = it },
+                        onDescChange = { desc = it },
+                        desc = desc,
                         onMembersClick = { showGroupMembers = true },
-                        onMentionClick = { mentionedUsername ->
-                            vm.db.collection("users")
-                                .whereEqualTo("username", mentionedUsername)
-                                .limit(1)
-                                .get()
-                                .addOnSuccessListener { result ->
-                                    val doc = result.documents.firstOrNull()
-                                    if (doc != null) {
-                                        onNavigateToProfile(doc.id, false)
-                                    } else {
-                                        vm.db.collection("usernameClaims").document(mentionedUsername.lowercase().removePrefix("@")).get()
-                                            .addOnSuccessListener { claim ->
-                                                val uid = claim.getString("uid")
-                                                val kind = claim.getString("kind")
-                                                if (uid.isNullOrBlank() || kind !in setOf("MAIN", "ADDITIONAL")) {
-                                                    Toast.makeText(context, String.format(mentionedUserNotFoundTemplate, mentionedUsername), Toast.LENGTH_SHORT).show()
-                                                } else {
-                                                    onNavigateToProfile(uid, false)
-                                                }
-                                            }
-                                            .addOnFailureListener {
-                                                Toast.makeText(context, openProfileFailedText, Toast.LENGTH_SHORT).show()
-                                            }
-                                    }
-                                }
-                                .addOnFailureListener {
-                                    Toast.makeText(
-                                        context,
-                                        openProfileFailedText,
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                        }
+                        isMyProfile = isMyProfile,
+                        phone = phone,
+                        onPhoneChange = { phone = it },
+                        verification = verification,
+                        onVerificationClick = { showVerificationDialog = true },
+                        rank = profileRank
                     )
                 }
 
-                if (isGroup && isGroupAdmin) {
+                if (!isEditing && !isGroup && isMyProfile) {
                     item {
-                        OutlinedButton(
-                            onClick = { showGroupStatistics = true },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.chat_statistics_open))
+                        MyChannelTagsSection(
+                            tags = availableChannelTags,
+                            activeTag = profileActiveChannelTag,
+                            isBusy = isChannelTagBusy,
+                            onToggleTag = ::toggleMyChannelTag
+                        )
+                    }
+                }
+
+                if (!isEditing && !isGroup && !isMyProfile && statusTagDisplayMode != "STATUS_ONLY") {
+                    profileActiveChannelTag?.let { activeTag ->
+                        item {
+                            ActiveChannelTagCard(
+                                tag = activeTag,
+                                canRemove = isMyProfile,
+                                isBusy = isChannelTagBusy,
+                                onRemove = {
+                                    if (!isChannelTagBusy) {
+                                        isChannelTagBusy = true
+                                        coroutineScope.launch {
+                                            try {
+                                                BackendApi.releaseChannelTag(activeTag.channelId)
+                                                profileActiveChannelTag = null
+                                                Toast.makeText(context, context.getString(R.string.channel_tag_removed), Toast.LENGTH_SHORT).show()
+                                            } catch (e: Exception) {
+                                                Log.w("ProfileScreen", "Не удалось убрать тег канала", e)
+                                                Toast.makeText(context, context.getString(R.string.channel_tag_action_failed), Toast.LENGTH_SHORT).show()
+                                            } finally {
+                                                isChannelTagBusy = false
+                                            }
+                                        }
+                                    }
+                                }
+                            )
                         }
                     }
                 }
 
-                if (isChannel) {
+                if (!isEditing) {
+                    steamGameName?.takeIf { steamDisplayMode != "HIDDEN" }?.let { gameName ->
+                        item {
+                            if (steamDisplayMode == "TEXT") {
+                                Text(
+                                    stringResource(R.string.steam_playing_now, gameName),
+                                    color = MayasTheme.TextSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF1B2838))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.SportsEsports, null, tint = Color(0xFF66C0F4), modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        stringResource(R.string.steam_playing_now, gameName),
+                                        color = Color.White,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
                     item {
-                        ChannelTagSection(
-                            tag = channelTag,
-                            canManage = canManageChannelTagHere,
-                            isBusy = isChannelTagBusy,
-                            activeTagChannelId = myActiveChannelTag?.channelId,
-                            activeTagId = myActiveChannelTag?.tagId,
-                            onEdit = { showChannelTagEditor = true },
-                            onClaim = {
-                                if (!isChannelTagBusy) {
-                                    isChannelTagBusy = true
-                                    coroutineScope.launch {
-                                        try {
-                                            BackendApi.claimChannelTag(finalId)
-                                            Toast.makeText(context, context.getString(R.string.channel_tag_claimed), Toast.LENGTH_SHORT).show()
-                                        } catch (e: Exception) {
-                                            Log.w("ProfileScreen", "Не удалось получить тег канала", e)
-                                            Toast.makeText(context, context.getString(R.string.channel_tag_action_failed), Toast.LENGTH_SHORT).show()
-                                        } finally {
-                                            isChannelTagBusy = false
+                        ProfileInfoSection(
+                            isGroup = isGroup, isChannel = isChannel, desc = desc, username = username,
+                            membersCount = membersUids.size, messagesSent = messagesSent, adsViewed = adsViewed,
+                            groupCreatedAt = groupCreatedAt, userCreatedAt = userCreatedAt, isGroupAdmin = isGroupAdmin,
+                            showStats = isGroup || showStats,
+                            showRegistrationDate = isGroup || showRegistrationDate,
+                            showMessageStats = isGroup || showMessageStats,
+                            showAdStats = isGroup || showAdStats,
+                            onUsernameClick = {
+                                val link = "@$username"
+                                val clip = ClipData.newPlainText("MayasUN", link)
+                                val clipboard =
+                                    context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(clip)
+                                Toast.makeText(context, linkCopiedText, Toast.LENGTH_SHORT).show()
+                            },
+                            onMembersClick = { showGroupMembers = true },
+                            onMentionClick = { mentionedUsername ->
+                                vm.db.collection("users")
+                                    .whereEqualTo("username", mentionedUsername)
+                                    .limit(1)
+                                    .get()
+                                    .addOnSuccessListener { result ->
+                                        val doc = result.documents.firstOrNull()
+                                        if (doc != null) {
+                                            onNavigateToProfile(doc.id, false)
+                                        } else {
+                                            vm.db.collection("usernameClaims").document(mentionedUsername.lowercase().removePrefix("@")).get()
+                                                .addOnSuccessListener { claim ->
+                                                    val uid = claim.getString("uid")
+                                                    val kind = claim.getString("kind")
+                                                    if (uid.isNullOrBlank() || kind !in setOf("MAIN", "ADDITIONAL")) {
+                                                        Toast.makeText(context, String.format(mentionedUserNotFoundTemplate, mentionedUsername), Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        onNavigateToProfile(uid, false)
+                                                    }
+                                                }
+                                                .addOnFailureListener {
+                                                    Toast.makeText(context, openProfileFailedText, Toast.LENGTH_SHORT).show()
+                                                }
                                         }
                                     }
-                                }
+                                    .addOnFailureListener {
+                                        Toast.makeText(
+                                            context,
+                                            openProfileFailedText,
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                             }
                         )
                     }
-                }
 
-                if (!isGroup && !isMyProfile) {
-                    item {
-                        ProfileActionsRow(
-                            isBlocked = isBlockedByMe,
-                            isLoading = isBlockActionLoading,
-                            onWriteClick = { openDirectChatFromProfile() },
-                            onBlockClick = { handleBlockToggle() }
-                        )
+                    if (isGroup && isGroupAdmin) {
+                        item {
+                            OutlinedButton(
+                                onClick = { showGroupStatistics = true },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.chat_statistics_open))
+                            }
+                        }
                     }
-                }
 
-                if (isChannel && currentMyUid.isNotBlank() && currentMyUid !in membersUids && currentMyUid != ownerId) {
-                    if (channelIsPublic) {
+                    if (isChannel) {
+                        item {
+                            ChannelTagSection(
+                                tag = channelTag,
+                                canManage = canManageChannelTagHere,
+                                isBusy = isChannelTagBusy,
+                                activeTagChannelId = myActiveChannelTag?.channelId,
+                                activeTagId = myActiveChannelTag?.tagId,
+                                onEdit = { showChannelTagEditor = true },
+                                onClaim = {
+                                    if (!isChannelTagBusy) {
+                                        isChannelTagBusy = true
+                                        coroutineScope.launch {
+                                            try {
+                                                BackendApi.claimChannelTag(finalId)
+                                                Toast.makeText(context, context.getString(R.string.channel_tag_claimed), Toast.LENGTH_SHORT).show()
+                                            } catch (e: Exception) {
+                                                Log.w("ProfileScreen", "Не удалось получить тег канала", e)
+                                                Toast.makeText(context, context.getString(R.string.channel_tag_action_failed), Toast.LENGTH_SHORT).show()
+                                            } finally {
+                                                isChannelTagBusy = false
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (!isGroup && !isMyProfile) {
+                        item {
+                            ProfileActionsRow(
+                                isBlocked = isBlockedByMe,
+                                isLoading = isBlockActionLoading,
+                                onWriteClick = { openDirectChatFromProfile() },
+                                onBlockClick = { handleBlockToggle() }
+                            )
+                        }
+                    }
+
+                    if (isChannel && currentMyUid.isNotBlank() && currentMyUid !in membersUids && currentMyUid != ownerId) {
+                        if (channelIsPublic) {
+                            item {
+                                Button(
+                                    onClick = {
+                                        isSubscribing = true
+                                        chatVM.subscribeToPublicChannel(
+                                            chatId = finalId,
+                                            myUid = currentMyUid,
+                                            onSuccess = { isSubscribing = false },
+                                            onError = { isSubscribing = false }
+                                        )
+                                    },
+                                    enabled = !isSubscribing,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
+                                ) {
+                                    if (isSubscribing) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MayasTheme.OnAccent, strokeWidth = 2.dp)
+                                    } else {
+                                        Text(stringResource(R.string.subscribe_channel), color = MayasTheme.OnAccent, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        }
+                    } else if (isGroup) {
                         item {
                             Button(
                                 onClick = {
-                                    isSubscribing = true
-                                    chatVM.subscribeToPublicChannel(
-                                        chatId = finalId,
-                                        myUid = currentMyUid,
-                                        onSuccess = { isSubscribing = false },
-                                        onError = { isSubscribing = false }
-                                    )
+                                    if (isGroupOwner) {
+                                        vm.db.collection("chats").document(finalId).delete()
+                                            .addOnSuccessListener { onBack() }
+                                    } else {
+                                        chatVM.leaveGroup(finalId, currentMyUid) { onBack() }
+                                    }
                                 },
-                                enabled = !isSubscribing,
                                 modifier = Modifier.fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent)
-                            ) {
-                                if (isSubscribing) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                                } else {
-                                    Text(stringResource(R.string.subscribe_channel), color = Color.White, fontWeight = FontWeight.Medium)
-                                }
-                            }
-                        }
-                    }
-                } else if (isGroup) {
-                    item {
-                        Button(
-                            onClick = {
-                                if (isGroupOwner) {
-                                    vm.db.collection("chats").document(finalId).delete()
-                                        .addOnSuccessListener { onBack() }
-                                } else {
-                                    chatVM.leaveGroup(finalId, currentMyUid) { onBack() }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MayasTheme.ErrorRed.copy(
-                                    0.1f
-                                )
-                            )
-                        ) {
-                            Text(
-                                if (isGroupOwner) {
-                                    if (isChannel) stringResource(R.string.delete_channel) else stringResource(R.string.delete_group)
-                                } else {
-                                    if (isChannel) stringResource(R.string.leave_channel) else stringResource(R.string.leave_group)
-                                },
-                                color = MayasTheme.ErrorRed, fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-
-                if (showProfileTabs) {
-                    item {
-                        PrimaryTabRow(
-                            selectedTabIndex = selectedTab,
-                            containerColor = MayasTheme.Background,
-                            contentColor = MayasTheme.Accent,
-                            indicator = {
-                                TabRowDefaults.SecondaryIndicator(
-                                    Modifier.tabIndicatorOffset(selectedTabIndex = selectedTab),
-                                    color = MayasTheme.Accent
-                                )
-                            },
-                            divider = {}
-                        ) {
-                            listOf(stringResource(R.string.media_label), stringResource(com.dan1eidtj.chat.R.string.links_label), stringResource(R.string.pinned_label)).forEachIndexed { i, label ->
-                                Tab(selected = selectedTab == i, onClick = { selectedTab = i }) {
-                                    Text(
-                                        label, modifier = Modifier.padding(16.dp),
-                                        color = if (selectedTab == i) MayasTheme.Accent else MayasTheme.TextSecondary,
-                                        fontSize = 14.sp
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MayasTheme.ErrorRed.copy(
+                                        0.1f
                                     )
-                                }
+                                )
+                            ) {
+                                Text(
+                                    if (isGroupOwner) {
+                                        if (isChannel) stringResource(R.string.delete_channel) else stringResource(R.string.delete_group)
+                                    } else {
+                                        if (isChannel) stringResource(R.string.leave_channel) else stringResource(R.string.leave_group)
+                                    },
+                                    color = MayasTheme.ErrorRed, fontWeight = FontWeight.Medium
+                                )
                             }
                         }
                     }
 
-                    item {
-                        if (isLoadingProfileTabs) {
-                            ProfileTabLoading()
-                        } else {
-                            when (selectedTab) {
-                                0 -> ProfileMediaGrid(profileMediaMessages) { mediaKey ->
-                                    coroutineScope.launch {
-                                        fullScreenAvatarUrl = if (mediaKey.startsWith("http")) {
-                                            mediaKey
-                                        } else {
-                                            MediaFileCache.resolveModel(context, mediaKey)
-                                        }
+                    if (showProfileTabs) {
+                        item {
+                            PrimaryTabRow(
+                                selectedTabIndex = selectedTab,
+                                containerColor = MayasTheme.Background,
+                                contentColor = MayasTheme.Accent,
+                                indicator = {
+                                    TabRowDefaults.SecondaryIndicator(
+                                        Modifier.tabIndicatorOffset(selectedTabIndex = selectedTab),
+                                        color = MayasTheme.Accent
+                                    )
+                                },
+                                divider = {}
+                            ) {
+                                listOf(stringResource(R.string.media_label), stringResource(com.dan1eidtj.chat.R.string.links_label), stringResource(R.string.pinned_label)).forEachIndexed { i, label ->
+                                    Tab(selected = selectedTab == i, onClick = { selectedTab = i }) {
+                                        Text(
+                                            label, modifier = Modifier.padding(16.dp),
+                                            color = if (selectedTab == i) MayasTheme.Accent else MayasTheme.TextSecondary,
+                                            fontSize = 14.sp
+                                        )
                                     }
                                 }
-                                1 -> ProfileLinksList(profileLinkMessages)
-                                else -> ProfilePinnedList(profilePinnedMessages) { msg -> onNavigateToChat(chatIdForTabs, msg.id) }
+                            }
+                        }
+
+                        item {
+                            if (isLoadingProfileTabs) {
+                                ProfileTabLoading()
+                            } else {
+                                when (selectedTab) {
+                                    0 -> ProfileMediaGrid(profileMediaMessages) { mediaKey ->
+                                        coroutineScope.launch {
+                                            fullScreenAvatarUrl = if (mediaKey.startsWith("http")) {
+                                                mediaKey
+                                            } else {
+                                                MediaFileCache.resolveModel(context, mediaKey)
+                                            }
+                                        }
+                                    }
+                                    1 -> ProfileLinksList(profileLinkMessages)
+                                    else -> ProfilePinnedList(profilePinnedMessages) { msg -> onNavigateToChat(chatIdForTabs, msg.id) }
+                                }
                             }
                         }
                     }
-                }
 
-            } else {
+                } else {
 
-                item {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        SectionTitle(stringResource(R.string.color_scheme_section))
-                        ColorPicker(
-                            profileGlow,
-                            isPremium,
-                            { profileGlow = it },
-                            onNavigateToPremium
-                        )
-                    }
-                }
-
-                if (isGroup) {
                     item {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            SectionTitle(stringResource(R.string.group_icon_section))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MayasTheme.Surface)
-                                    .clickable { showIconPicker = true }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                UserAvatarView(
-                                    avatarUrl = null,
-                                    useCustomAvatar = false,
-                                    profileIcon = profileIcon,
-                                    profileGlow = profileGlow,
-                                    isPremium = false,
-                                    frameType = "none",
-                                    size = 48.dp
-                                )
-                                Spacer(Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        stringResource(R.string.group_icon_label),
-                                        color = MayasTheme.TextPrimary,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        stringResource(R.string.tap_to_select),
-                                        color = MayasTheme.TextSecondary,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                Icon(
-                                    Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MayasTheme.TextSecondary.copy(alpha = 0.4f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (!isGroup) {
-                    item {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            SectionTitle("MAYAS+")
-                            PremiumSectionCollapsible(
-                                isPremium = isPremium,
-                                avatarFrame = avatarFrame,
-                                nameColor = nameColor,
-                                onNavigateToPremium = onNavigateToPremium,
-                                onFrameSelect = { newFrame ->
-                                    if (isPremium) applyAvatarFrame(newFrame) else onNavigateToPremium()
-                                },
-                                onNameColorSelect = { newColor ->
-                                    if (isPremium) applyNameColor(newColor) else onNavigateToPremium()
-                                }
+                            SectionTitle(stringResource(R.string.color_scheme_section))
+                            ColorPicker(
+                                profileGlow,
+                                isPremium,
+                                { profileGlow = it },
+                                onNavigateToPremium
                             )
+                        }
+                    }
+
+                    if (isGroup) {
+                        item {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                SectionTitle(stringResource(R.string.group_icon_section))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MayasTheme.Surface)
+                                        .clickable { showIconPicker = true }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UserAvatarView(
+                                        avatarUrl = null,
+                                        useCustomAvatar = false,
+                                        profileIcon = profileIcon,
+                                        profileGlow = profileGlow,
+                                        isPremium = false,
+                                        frameType = "none",
+                                        size = 48.dp
+                                    )
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            stringResource(R.string.group_icon_label),
+                                            color = MayasTheme.TextPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            stringResource(R.string.tap_to_select),
+                                            color = MayasTheme.TextSecondary,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Default.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MayasTheme.TextSecondary.copy(alpha = 0.4f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isGroup) {
+                        item {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                SectionTitle("MAYAS+")
+                                PremiumSectionCollapsible(
+                                    isPremium = isPremium,
+                                    avatarFrame = avatarFrame,
+                                    nameColor = nameColor,
+                                    onNavigateToPremium = onNavigateToPremium,
+                                    onFrameSelect = { newFrame ->
+                                        if (isPremium) applyAvatarFrame(newFrame) else onNavigateToPremium()
+                                    },
+                                    onNameColorSelect = { newColor ->
+                                        if (isPremium) applyNameColor(newColor) else onNavigateToPremium()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .onSizeChanged { if (!floatingTopBar && it.height > 0) standardBarPx = it.height }
-        ) {
-            ProfileTopBar(
-                isMyProfile = isMyProfile,
-                isEditing = isEditing,
-                canEdit = canEdit,
-                onBack = onBack,
-                onShopClick = { showShop = true },
-                username = username,
-                isGroup = isGroup,
-                onSettingsClick = onNavigateToSettings,
-                onCustomizationClick = onNavigateToCustomization,
-                onCreditsClick = onNavigateToCredits,
-                onWriteMessageClick = { openDirectChatFromProfile() },
-                onMembersClick = { onNavigateToGroupMembers(finalId) },
-                onCopyUsernameClick = {
-                    if (username.isNotBlank()) {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("username", "@$username"))
-                        Toast.makeText(context, linkCopiedText, Toast.LENGTH_SHORT).show()
-                    }
-                },
-                isBlocked = isBlockedByMe,
-                isBlockActionLoading = isBlockActionLoading,
-                onBlockClick = { handleBlockToggle() },
-                onEditClick = {
-                    if (isEditing) {
-                        if (!isUsernameAvailable) {
-                            Toast.makeText(context, usernameTakenShortText, Toast.LENGTH_SHORT)
-                                .show()
-                            return@ProfileTopBar
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .onSizeChanged { if (!floatingTopBar && it.height > 0) standardBarPx = it.height }
+            ) {
+                ProfileTopBar(
+                    isMyProfile = isMyProfile,
+                    isEditing = isEditing,
+                    canEdit = canEdit,
+                    onBack = onBack,
+                    onShopClick = { showShop = true },
+                    username = username,
+                    isGroup = isGroup,
+                    onSettingsClick = onNavigateToSettings,
+                    onCustomizationClick = onNavigateToCustomization,
+                    onCreditsClick = onNavigateToCredits,
+                    onWriteMessageClick = { openDirectChatFromProfile() },
+                    onMembersClick = { onNavigateToGroupMembers(finalId) },
+                    onCopyUsernameClick = {
+                        if (username.isNotBlank()) {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("username", "@$username"))
+                            Toast.makeText(context, linkCopiedText, Toast.LENGTH_SHORT).show()
                         }
-                        if (isMyProfile && !isGroup && username.isBlank()) {
-                            Toast.makeText(context, usernameTooShortText, Toast.LENGTH_SHORT).show()
-                            return@ProfileTopBar
-                        }
-                        if (username.length < 5 && (!isGroup || isChannel) && username.isNotBlank()) {
-                            Toast.makeText(context, usernameTooShortText, Toast.LENGTH_SHORT)
-                                .show()
-                            return@ProfileTopBar
-                        }
+                    },
+                    isBlocked = isBlockedByMe,
+                    isBlockActionLoading = isBlockActionLoading,
+                    onBlockClick = { handleBlockToggle() },
+                    isSavedContact = isSavedContact,
+                    isContactActionLoading = isContactActionLoading,
+                    onContactClick = { handleContactToggle() },
+                    onEditContactClick = { openSavedContactEditor() },
+                    onEditClick = {
+                        if (isEditing) {
+                            if (!isUsernameAvailable) {
+                                Toast.makeText(context, usernameTakenShortText, Toast.LENGTH_SHORT)
+                                    .show()
+                                return@ProfileTopBar
+                            }
+                            if (isMyProfile && !isGroup && username.isBlank()) {
+                                Toast.makeText(context, usernameTooShortText, Toast.LENGTH_SHORT).show()
+                                return@ProfileTopBar
+                            }
+                            if (username.length < 5 && (!isGroup || isChannel) && username.isNotBlank()) {
+                                Toast.makeText(context, usernameTooShortText, Toast.LENGTH_SHORT)
+                                    .show()
+                                return@ProfileTopBar
+                            }
 
-                        val cleanChannelUsername = username.lowercase().trim().replace(" ", "").removePrefix("@")
-                        val updates = if (isChannel) {
-                            mapOf(
-                                "groupName" to name,
-                                "description" to desc,
-                                "profileIcon" to profileIcon,
-                                "profileGlow" to profileGlow
-                            )
-                        } else if (isGroup) {
-                            mapOf(
-                                "groupName" to name,
-                                "description" to desc,
-                                "profileIcon" to profileIcon,
-                                "profileGlow" to profileGlow
-                            )
-                        } else {
-                            mapOf(
-                                "name" to name,
-                                "username" to username.lowercase().trim().replace(" ", ""),
-                                "description" to desc,
-                                "profileIcon" to profileIcon,
-                                "profileGlow" to profileGlow,
-                                "useCustomAvatar" to useCustomAvatar,
-                                "statusTagDisplayMode" to statusTagDisplayMode
-                            )
-                        }
-                        val collection = if (isGroup) "chats" else "users"
-                        val cleanOwnUsername = username.lowercase().trim().replace(" ", "")
-                        val finalUpdates = if (isMyProfile && !isGroup) updates - "username" else updates
-                        val appContext = context.applicationContext
-                        AppScope.scope.launch {
-                            try {
-                                if (isChannel) {
-                                    BackendApi.changeChannelUsername(finalId, cleanChannelUsername, cleanChannelUsername.isNotBlank())
-                                } else if (isMyProfile && !isGroup) {
+                            val cleanChannelUsername = username.lowercase().trim().replace(" ", "").removePrefix("@")
+                            val updates = if (isChannel) {
+                                mapOf(
+                                    "groupName" to name,
+                                    "description" to desc,
+                                    "profileIcon" to profileIcon,
+                                    "profileGlow" to profileGlow
+                                )
+                            } else if (isGroup) {
+                                mapOf(
+                                    "groupName" to name,
+                                    "description" to desc,
+                                    "profileIcon" to profileIcon,
+                                    "profileGlow" to profileGlow
+                                )
+                            } else {
+                                mapOf(
+                                    "name" to name,
+                                    "username" to username.lowercase().trim().replace(" ", ""),
+                                    "description" to desc,
+                                    "profileIcon" to profileIcon,
+                                    "profileGlow" to profileGlow,
+                                    "useCustomAvatar" to useCustomAvatar,
+                                    "statusTagDisplayMode" to statusTagDisplayMode
+                                )
+                            }
+                            val collection = if (isGroup) "chats" else "users"
+                            val cleanOwnUsername = username.lowercase().trim().replace(" ", "")
+                            val finalUpdates = if (isMyProfile && !isGroup) updates - "username" else updates
+                            val appContext = context.applicationContext
+                            AppScope.scope.launch {
+                                try {
+                                    if (isChannel) {
+                                        BackendApi.changeChannelUsername(finalId, cleanChannelUsername, cleanChannelUsername.isNotBlank())
+                                    } else if (isMyProfile && !isGroup) {
 
-                                    BackendApi.changeMainUsername(cleanOwnUsername)
-                                }
-                                vm.db.collection(collection).document(finalId).update(finalUpdates).await()
-                                withContext(Dispatchers.Main) {
-                                    Toast.makeText(appContext, savedStatusText, Toast.LENGTH_SHORT).show()
-                                }
-                            } catch (e: Exception) {
-                                Log.e("ProfileScreen", "Не удалось сохранить изменения профиля", e)
-                                val userMessage = when (e.message?.substringBefore(' ')) {
-                                    "USERNAME_TAKEN" -> usernameTakenShortText
-                                    "INVALID_USERNAME" -> "Username: 5–32 символа, латинские буквы, цифры и _"
-                                    else -> saveErrorGenericText
-                                }
-                                withContext(Dispatchers.Main) {
-                                    Toast.makeText(appContext, userMessage, Toast.LENGTH_SHORT).show()
+                                        BackendApi.changeMainUsername(cleanOwnUsername)
+                                    }
+                                    vm.db.collection(collection).document(finalId).update(finalUpdates).await()
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(appContext, savedStatusText, Toast.LENGTH_SHORT).show()
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e("ProfileScreen", "Не удалось сохранить изменения профиля", e)
+                                    val userMessage = when (e.message?.substringBefore(' ')) {
+                                        "USERNAME_TAKEN" -> usernameTakenShortText
+                                        "INVALID_USERNAME" -> "Username: 5–32 символа, латинские буквы, цифры и _"
+                                        else -> saveErrorGenericText
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(appContext, userMessage, Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
+
+
+
+                            if (isMyProfile) {
+                                vm.updatePhoneNumber(
+                                    rawPhone = phone,
+                                    onSuccess = { onPhoneNumberSaved?.invoke() },
+                                    onError = { msg ->
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
                         }
-
-
-
-                        if (isMyProfile) {
-                            vm.updatePhoneNumber(
-                                rawPhone = phone,
-                                onError = { msg ->
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
-                    }
-                    isEditing = !isEditing
-                },
-                floatingProgress = if (floatingTopBar) floatingProgress else null
-            )
-        }
+                        isEditing = !isEditing
+                    },
+                    floatingProgress = if (floatingTopBar) floatingProgress else null
+                )
+            }
         }
 
     }
@@ -1584,6 +1910,205 @@ fun ProfileScreen(
                 )
             },
             onDismiss = { showBlockConfirm = false }
+        )
+    }
+
+    if (showAddContactNameDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isContactActionLoading) showAddContactNameDialog = false },
+            containerColor = MayasTheme.Surface,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    stringResource(R.string.profile_contact_name_title),
+                    color = MayasTheme.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(R.string.profile_contact_name_message),
+                        color = MayasTheme.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                    OutlinedTextField(
+                        value = newContactDisplayName,
+                        onValueChange = { newContactDisplayName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.profile_contact_name_label)) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MayasTheme.Accent,
+                            unfocusedBorderColor = MayasTheme.TextSecondary.copy(alpha = 0.35f)
+                        )
+                    )
+                    if (username.isNotBlank()) {
+                        Text("@$username", color = MayasTheme.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmAddContact() },
+                    enabled = newContactDisplayName.isNotBlank() && !isContactActionLoading
+                ) {
+                    if (isContactActionLoading) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = MayasTheme.Accent)
+                    } else {
+                        Text(stringResource(R.string.profile_menu_add_contact), color = MayasTheme.Accent)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!isContactActionLoading) showAddContactNameDialog = false }) {
+                    Text(stringResource(com.dan1eidtj.mayas.ui.R.string.cancel), color = MayasTheme.TextSecondary)
+                }
+            }
+        )
+    }
+
+    if (showEditSavedContactDialog && isSavedContact) {
+        AlertDialog(
+            onDismissRequest = { if (!isProfileContactBusy) showEditSavedContactDialog = false },
+            containerColor = MayasTheme.Surface,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    stringResource(R.string.profile_contact_edit_title),
+                    color = MayasTheme.TextPrimary
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AsyncImage(
+                            model = localContactPhotoUrl.ifBlank { remoteProfileAvatarUrl },
+                            contentDescription = null,
+                            modifier = Modifier.size(64.dp).clip(CircleShape),
+                            contentScale = ContentScale.Crop
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                remoteProfileName.ifBlank { name },
+                                color = MayasTheme.TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (username.isNotBlank()) {
+                                Text("@$username", color = MayasTheme.TextSecondary, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = editedContactFirstName,
+                        onValueChange = { editedContactFirstName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.profile_contact_first_name)) }
+                    )
+                    OutlinedTextField(
+                        value = editedContactLastName,
+                        onValueChange = { editedContactLastName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.profile_contact_last_name)) }
+                    )
+                    OutlinedTextField(
+                        value = editedContactNote,
+                        onValueChange = { editedContactNote = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 5,
+                        label = { Text(stringResource(R.string.profile_contact_note)) }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            profileContactPhotoAction = "personal"
+                            profileContactPhotoPicker.launch("image/*")
+                        },
+                        enabled = !isProfileContactBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.profile_contact_personal_photo))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            profileContactPhotoAction = "suggest"
+                            profileContactPhotoPicker.launch("image/*")
+                        },
+                        enabled = !isProfileContactBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Send, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.profile_contact_suggest_photo))
+                    }
+                    if (localContactPhotoUrl.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                if (!isProfileContactBusy) {
+                                    isProfileContactBusy = true
+                                    coroutineScope.launch {
+                                        try {
+                                            ContactsRepository.removePersonalContactPhoto(currentMyUid, finalId)
+                                            localContactPhotoUrl = ""
+                                            avatar = remoteProfileAvatarUrl
+                                            useCustomAvatar = remoteProfileUsesCustomAvatar
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            Log.e("ProfileScreen", "Не удалось удалить личную фотографию контакта", e)
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.profile_contact_action_failed),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } finally {
+                                            isProfileContactBusy = false
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isProfileContactBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                stringResource(R.string.profile_contact_remove_photo),
+                                color = MayasTheme.ErrorRed
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmSavedContactEdit() },
+                    enabled = !isProfileContactBusy
+                ) {
+                    if (isProfileContactBusy) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = MayasTheme.Accent)
+                    } else {
+                        Text(stringResource(R.string.profile_contact_save), color = MayasTheme.Accent)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!isProfileContactBusy) showEditSavedContactDialog = false }) {
+                    Text(stringResource(com.dan1eidtj.mayas.ui.R.string.cancel), color = MayasTheme.TextSecondary)
+                }
+            }
         )
     }
 }
@@ -2086,84 +2611,84 @@ private fun ProfileHeader(
                 }
             }
         } else {
-          Column(
-            modifier = if (showBigPhoto && headerState != null) Modifier.fillMaxWidth().photoNameOverlay(headerState) else Modifier.fillMaxWidth(),
-            horizontalAlignment = if (showBigPhoto) Alignment.Start else Alignment.CenterHorizontally
-          ) {
-            val overlayState = if (showBigPhoto) headerState else null
-            Row(modifier = Modifier.photoNameAlign(overlayState), verticalAlignment = Alignment.CenterVertically) {
-                if (isPremium) {
-                    Text(
-                        name, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                        style = TextStyle(brush = nameBrush)
-                    )
-                } else {
-                    Text(
-                        name,
-                        color = MayasTheme.TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = activeTag != null && !isGroup && statusTagDisplayMode != "STATUS_ONLY",
-                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
-                        androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.7f),
-                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) +
-                        androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.7f)
-                ) {
-                    var shownTag by remember { mutableStateOf(activeTag) }
-                    if (activeTag != null) shownTag = activeTag
-                    shownTag?.let { tag ->
-                        Row {
-                            Spacer(Modifier.width(8.dp))
-                            ChannelTagBadge(label = tag.label, style = tag.style)
+            Column(
+                modifier = if (showBigPhoto && headerState != null) Modifier.fillMaxWidth().photoNameOverlay(headerState) else Modifier.fillMaxWidth(),
+                horizontalAlignment = if (showBigPhoto) Alignment.Start else Alignment.CenterHorizontally
+            ) {
+                val overlayState = if (showBigPhoto) headerState else null
+                Row(modifier = Modifier.photoNameAlign(overlayState), verticalAlignment = Alignment.CenterVertically) {
+                    if (isPremium) {
+                        Text(
+                            name, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                            style = TextStyle(brush = nameBrush)
+                        )
+                    } else {
+                        Text(
+                            name,
+                            color = MayasTheme.TextPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = activeTag != null && !isGroup && statusTagDisplayMode != "STATUS_ONLY",
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
+                                androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.7f),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) +
+                                androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.7f)
+                    ) {
+                        var shownTag by remember { mutableStateOf(activeTag) }
+                        if (activeTag != null) shownTag = activeTag
+                        shownTag?.let { tag ->
+                            Row {
+                                Spacer(Modifier.width(8.dp))
+                                ChannelTagBadge(label = tag.label, style = tag.style)
+                            }
                         }
                     }
+                    if (verification.verified) {
+                        Spacer(Modifier.width(6.dp))
+                        VerificationBadge(
+                            info = verification,
+                            size = 20.dp,
+                            onClick = onVerificationClick
+                        )
+                    }
+                    // Глобальный ранг (модератор/админ/овнер) — отдельно от верификации,
+                    // ничего не рисуется для обычного юзера (rank == USER).
+                    if (rank != Rank.USER) {
+                        Spacer(Modifier.width(6.dp))
+                        AdminLevelBadge(rank = rank, size = 20.dp)
+                    }
+                    if (emojiStatus.isNotEmpty()) {
+                        Spacer(Modifier.width(6.dp))
+                        StatusBadge(value = emojiStatus, fontSize = 20.sp)
+                    }
                 }
-                if (verification.verified) {
-                    Spacer(Modifier.width(6.dp))
-                    VerificationBadge(
-                        info = verification,
-                        size = 20.dp,
-                        onClick = onVerificationClick
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    modifier = Modifier.photoNameAlign(overlayState),
+                    text = when {
+                        isChannel -> "${formatCompactCount(membersCount)} " + stringResource(com.dan1eidtj.chat.R.string.subscribers)
+                        isGroup -> "${formatCompactCount(membersCount)} " + stringResource(com.dan1eidtj.chat.R.string.participants_label)
+                        username.isNotEmpty() -> "@$username"
+                        else -> lastSeenText
+                    },
+                    color = if (isOnline && !isGroup) MayasTheme.Accent else MayasTheme.TextSecondary,
+                    fontSize = 14.sp
+                )
+                val aliasText = additionalUsernames.filter { it.isNotBlank() && !it.equals(username, ignoreCase = true) }
+                    .distinct().joinToString(", ") { "@$it" }
+                if (!isGroup && aliasText.isNotBlank()) {
+                    Text(
+                        stringResource(R.string.profile_additional_usernames, aliasText),
+                        color = MayasTheme.TextSecondary,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.photoNameAlign(overlayState).padding(horizontal = 16.dp, vertical = 2.dp)
                     )
                 }
-                // Глобальный ранг (модератор/админ/овнер) — отдельно от верификации,
-                // ничего не рисуется для обычного юзера (rank == USER).
-                if (rank != Rank.USER) {
-                    Spacer(Modifier.width(6.dp))
-                    AdminLevelBadge(rank = rank, size = 20.dp)
-                }
-                if (emojiStatus.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    StatusBadge(value = emojiStatus, fontSize = 20.sp)
-                }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                modifier = Modifier.photoNameAlign(overlayState),
-                text = when {
-                    isChannel -> "${formatCompactCount(membersCount)} " + stringResource(com.dan1eidtj.chat.R.string.subscribers)
-                    isGroup -> "${formatCompactCount(membersCount)} " + stringResource(com.dan1eidtj.chat.R.string.participants_label)
-                    username.isNotEmpty() -> "@$username"
-                    else -> lastSeenText
-                },
-                color = if (isOnline && !isGroup) MayasTheme.Accent else MayasTheme.TextSecondary,
-                fontSize = 14.sp
-            )
-            val aliasText = additionalUsernames.filter { it.isNotBlank() && !it.equals(username, ignoreCase = true) }
-                .distinct().joinToString(", ") { "@$it" }
-            if (!isGroup && aliasText.isNotBlank()) {
-                Text(
-                    stringResource(R.string.profile_additional_usernames, aliasText),
-                    color = MayasTheme.TextSecondary,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.photoNameAlign(overlayState).padding(horizontal = 16.dp, vertical = 2.dp)
-                )
-            }
-          }
             if (isMyProfile && showBalance && showBigPhoto) {
                 Spacer(Modifier.height(8.dp))
                 balanceChip()
@@ -2309,6 +2834,97 @@ private fun ProfileInfoSection(
 }
 
 @Composable
+private fun MyChannelTagsSection(
+    tags: List<ChannelTagUi>,
+    activeTag: ChannelTagUi?,
+    isBusy: Boolean,
+    onToggleTag: (ChannelTagUi) -> Unit
+) {
+    val displayedTags = remember(tags, activeTag) {
+        (tags + listOfNotNull(activeTag))
+            .filter { it.channelId.isNotBlank() }
+            .distinctBy { if (it.tagId.isNotBlank()) "${it.channelId}:${it.tagId}" else it.channelId }
+            .sortedBy { it.channelName.lowercase(Locale.ROOT) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MayasTheme.Surface)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Label, contentDescription = null, tint = MayasTheme.Accent, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(R.string.my_channel_tags_title),
+                color = MayasTheme.TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Text(
+            stringResource(R.string.my_channel_tags_hint),
+            color = MayasTheme.TextSecondary,
+            fontSize = 12.sp
+        )
+
+        if (displayedTags.isEmpty()) {
+            Text(
+                stringResource(R.string.my_channel_tags_empty),
+                color = MayasTheme.TextSecondary,
+                fontSize = 13.sp
+            )
+        } else {
+            displayedTags.forEach { tag ->
+                val isActive = activeTag?.let { active ->
+                    active.channelId == tag.channelId &&
+                            (active.tagId.isBlank() || tag.tagId.isBlank() || active.tagId == tag.tagId)
+                } == true
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MayasTheme.SurfaceVariant.copy(alpha = 0.45f))
+                        .padding(start = 10.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ChannelTagBadge(label = tag.label, style = tag.style)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            tag.name,
+                            color = MayasTheme.TextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            tag.channelName.ifBlank { stringResource(R.string.channel_label_fallback) },
+                            color = MayasTheme.TextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(
+                        onClick = { onToggleTag(tag) },
+                        enabled = !isBusy
+                    ) {
+                        Text(
+                            stringResource(if (isActive) R.string.my_channel_tag_take_off else R.string.my_channel_tag_put_on),
+                            color = if (isActive) MayasTheme.ErrorRed else MayasTheme.Accent
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChannelTagSection(
     tag: ChannelTagUi?,
     canManage: Boolean,
@@ -2355,9 +2971,9 @@ private fun ChannelTagSection(
                 onClick = onClaim,
                 enabled = !isBusy,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent)
+                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
             ) {
-                if (isBusy) CircularProgressIndicator(Modifier.size(17.dp), color = Color.White, strokeWidth = 2.dp)
+                if (isBusy) CircularProgressIndicator(Modifier.size(17.dp), color = MayasTheme.OnAccent, strokeWidth = 2.dp)
                 else Text(if (activeTagMatches) stringResource(R.string.channel_tag_refresh) else stringResource(R.string.channel_tag_take))
             }
         }
@@ -2400,7 +3016,8 @@ private fun ChannelTagBadge(label: String, style: String) {
         "green" -> MayasTheme.GlowGreen
         "gold" -> MayasTheme.GlowGold
         "red" -> MayasTheme.ErrorRed
-        else -> MayasTheme.GlowPurple
+        "purple" -> MayasTheme.GlowPurple
+        else -> MayasTheme.Accent
     }
     Surface(
         color = color.copy(alpha = 0.14f),
@@ -2475,9 +3092,9 @@ private fun EditChannelTagDialog(
             Button(
                 onClick = { onSave(name.trim(), label.trim(), style) },
                 enabled = !isSaving && valid,
-                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent)
+                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
             ) {
-                if (isSaving) CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                if (isSaving) CircularProgressIndicator(Modifier.size(16.dp), color = MayasTheme.OnAccent, strokeWidth = 2.dp)
                 else Text(stringResource(if (removeTag) R.string.channel_tag_remove else R.string.channel_tag_save))
             }
         },
@@ -2695,7 +3312,7 @@ fun GroupMembersScreen(
                         )
                     }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed)
+                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed, contentColor = MayasTheme.OnError)
                 ) { Text(stringResource(R.string.kick)) }
             },
             dismissButton = {
@@ -2729,7 +3346,7 @@ fun GroupMembersScreen(
                         )
                     }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed)
+                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed, contentColor = MayasTheme.OnError)
                 ) { Text(stringResource(R.string.ban)) }
             },
             dismissButton = {
@@ -3066,7 +3683,7 @@ fun GroupMembersBottomSheet(
                         )
                     }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed)
+                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed, contentColor = MayasTheme.OnError)
                 ) { Text(stringResource(R.string.kick)) }
             },
             dismissButton = {
@@ -3100,7 +3717,7 @@ fun GroupMembersBottomSheet(
                         )
                     }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed)
+                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed, contentColor = MayasTheme.OnError)
                 ) { Text(stringResource(R.string.ban)) }
             },
             dismissButton = {
@@ -3115,12 +3732,14 @@ fun GroupMembersBottomSheet(
     }
 }
 
+@Composable
 private fun channelTagColor(style: String?): Color = when (style?.lowercase(Locale.ROOT)) {
     "blue" -> MayasTheme.GlowBlue
     "green" -> MayasTheme.GlowGreen
     "gold" -> MayasTheme.GlowGold
     "red" -> MayasTheme.ErrorRed
-    else -> MayasTheme.GlowPurple
+    "purple" -> MayasTheme.GlowPurple
+    else -> MayasTheme.Accent
 }
 
 @Composable
@@ -3450,7 +4069,7 @@ private fun AddMembersDialog(
             Button(
                 onClick = { onConfirm(selected.toList()) },
                 enabled = selected.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent)
+                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
             ) { Text(stringResource(R.string.add_count, selected.size)) }
         },
         dismissButton = {

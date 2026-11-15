@@ -256,8 +256,8 @@ fun CreateGroupScreen(
         floatingActionButton = {
             if (selectedUsers.isNotEmpty()) {
                 FloatingActionButton(
-                    containerColor = MayasTheme.GlowPurple,
-                    contentColor = Color.White,
+                    containerColor = MayasTheme.Accent,
+                    contentColor = MayasTheme.OnAccent,
                     shape = CircleShape,
                     onClick = {
                         if (step == 1) {
@@ -297,7 +297,7 @@ fun CreateGroupScreen(
                 .background(MayasTheme.Background)
         ) {
             if (isLoading) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = MayasTheme.GlowPurple)
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = MayasTheme.Accent)
             } else {
                 AnimatedContent(
                     targetState = step,
@@ -333,7 +333,7 @@ fun CreateGroupScreen(
                                     focusedIndicatorColor = Color.Transparent,
                                     unfocusedIndicatorColor = Color.Transparent,
                                     disabledIndicatorColor = Color.Transparent,
-                                    cursorColor = MayasTheme.GlowPurple
+                                    cursorColor = MayasTheme.Accent
                                 )
                             )
 
@@ -354,7 +354,7 @@ fun CreateGroupScreen(
                                                     modifier = Modifier
                                                         .fillMaxSize()
                                                         .clip(CircleShape)
-                                                        .background(MayasTheme.GlowPurple.copy(0.2f)),
+                                                        .background(MayasTheme.Accent.copy(0.2f)),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(user.name.take(1).uppercase(), color = MayasTheme.TextPrimary, fontWeight = FontWeight.Bold)
@@ -363,7 +363,7 @@ fun CreateGroupScreen(
                                                     modifier = Modifier
                                                         .size(16.dp)
                                                         .clip(CircleShape)
-                                                        .background(Color.Gray)
+                                                        .background(MayasTheme.SurfaceVariant)
                                                         .align(Alignment.BottomEnd)
                                                         .clickable {
                                                             contacts = contacts.map {
@@ -372,7 +372,7 @@ fun CreateGroupScreen(
                                                         },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(Icons.Default.Close, null, tint = Color.White, modifier = Modifier.size(10.dp))
+                                                    Icon(Icons.Default.Close, null, tint = MayasTheme.TextPrimary, modifier = Modifier.size(10.dp))
                                                 }
                                             }
                                             Spacer(Modifier.height(4.dp))
@@ -403,7 +403,7 @@ fun CreateGroupScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(if (user.isSelected) MayasTheme.GlowPurple.copy(alpha = 0.12f) else Color.Transparent)
+                                            .background(if (user.isSelected) MayasTheme.Accent.copy(alpha = 0.12f) else Color.Transparent)
                                             .clickable {
                                                 contacts = contacts.map {
                                                     if (it.uid == user.uid) it.copy(isSelected = !it.isSelected) else it
@@ -428,11 +428,11 @@ fun CreateGroupScreen(
                                                         .size(16.dp)
                                                         .align(Alignment.BottomEnd)
                                                         .clip(CircleShape)
-                                                        .background(MayasTheme.GlowPurple)
+                                                        .background(MayasTheme.Accent)
                                                         .border(2.dp, MayasTheme.Background, CircleShape),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(9.dp))
+                                                    Icon(Icons.Default.Check, null, tint = MayasTheme.OnAccent, modifier = Modifier.size(9.dp))
                                                 }
                                             }
                                         }
@@ -466,7 +466,7 @@ fun CreateGroupScreen(
                                     modifier = Modifier
                                         .size(72.dp)
                                         .clip(CircleShape)
-                                        .background(MayasTheme.GlowPurple)
+                                        .background(MayasTheme.Accent)
                                         .clickable(enabled = !isUploadingAvatar) { avatarLauncher.launch("image/*") },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -474,14 +474,14 @@ fun CreateGroupScreen(
                                         MayasAvatar(
                                             url = groupAvatarKey,
                                             icon = "ghost",
-                                            glowColor = MayasTheme.GlowPurple,
+                                            glowColor = MayasTheme.Accent,
                                             isPremium = false,
                                             useCustomAvatar = true,
                                             size = 72.dp,
                                             frameType = "none"
                                         )
                                     } else {
-                                        Icon(Icons.Outlined.CameraAlt, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                        Icon(Icons.Outlined.CameraAlt, null, tint = MayasTheme.OnAccent, modifier = Modifier.size(28.dp))
                                     }
                                     if (isUploadingAvatar) {
                                         Box(
@@ -503,7 +503,7 @@ fun CreateGroupScreen(
                                             .border(2.dp, MayasTheme.Background, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.Edit, null, tint = MayasTheme.GlowPurple, modifier = Modifier.size(12.dp))
+                                        Icon(Icons.Default.Edit, null, tint = MayasTheme.Accent, modifier = Modifier.size(12.dp))
                                     }
                                 }
 
@@ -575,7 +575,7 @@ fun CreateGroupScreen(
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Outlined.People, null, tint = MayasTheme.GlowPurple, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.People, null, tint = MayasTheme.Accent, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(12.dp))
                                 Text(
                                     text = stringResource(R.string.members_count, selectedUsers.size),
@@ -597,7 +597,7 @@ fun CreateGroupScreen(
 private fun GroupSectionLabel(text: String) {
     Text(
         text = text,
-        color = MayasTheme.GlowPurple,
+        color = MayasTheme.Accent,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.5.sp,
@@ -624,10 +624,10 @@ private fun GroupPrivacyRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(MayasTheme.GlowPurple.copy(alpha = 0.15f)),
+                .background(MayasTheme.Accent.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = MayasTheme.GlowPurple, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = MayasTheme.Accent, modifier = Modifier.size(18.dp))
         }
 
         Spacer(Modifier.width(12.dp))
@@ -649,7 +649,7 @@ private fun RadioDot(selected: Boolean) {
         modifier = Modifier
             .size(20.dp)
             .clip(CircleShape)
-            .border(2.dp, if (selected) MayasTheme.GlowPurple else MayasTheme.TextSecondary.copy(alpha = 0.4f), CircleShape),
+            .border(2.dp, if (selected) MayasTheme.Accent else MayasTheme.TextSecondary.copy(alpha = 0.4f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (selected) {
@@ -657,7 +657,7 @@ private fun RadioDot(selected: Boolean) {
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(MayasTheme.GlowPurple)
+                    .background(MayasTheme.Accent)
             )
         }
     }
@@ -671,7 +671,7 @@ private fun groupTgTextFieldColors() = TextFieldDefaults.colors(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
     disabledIndicatorColor = Color.Transparent,
-    cursorColor = MayasTheme.GlowPurple,
+    cursorColor = MayasTheme.Accent,
     focusedTextColor = MayasTheme.TextPrimary,
     unfocusedTextColor = MayasTheme.TextPrimary
 )

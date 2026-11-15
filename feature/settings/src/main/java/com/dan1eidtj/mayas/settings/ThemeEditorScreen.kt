@@ -163,6 +163,7 @@ private fun ColorFieldRow(
 
 @Composable
 private fun ChatPreview(scheme: MayasColorScheme) {
+    val outgoingTextColor = contrastingContentColor(scheme.bubbleMine)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -212,7 +213,7 @@ private fun ChatPreview(scheme: MayasColorScheme) {
                     .background(scheme.bubbleMine)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-            Text(text = stringResource(R.string.preview_msg_2), color = Color.White)
+            Text(text = stringResource(R.string.preview_msg_2), color = outgoingTextColor)
             }
         }
 

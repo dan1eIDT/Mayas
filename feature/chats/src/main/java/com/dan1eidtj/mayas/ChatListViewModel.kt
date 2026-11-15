@@ -16,7 +16,9 @@ import com.dan1eidtj.data.MuteState
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.io.IOException
 data class ChatFolderData(
     val id: String,
     val name: String,
@@ -38,7 +41,7 @@ class ChatListViewModel(application: Application) : AndroidViewModel(application
 
     companion object {
         const val MAX_CUSTOM_FOLDERS = 10
-        private const val OFFLINE_GRACE_MS = 4000L
+        private const val SERVER_SYNC_GRACE_MS = 15_000L
         private const val REBUILD_DEBOUNCE_MS = 80L
     }
 
@@ -209,10 +212,23 @@ class ChatListViewModel(application: Application) : AndroidViewModel(application
         chatsListener = db.collection("userChats")
             .document(uid)
             .collection("chats")
-            .addSnapshotListener { indexSnapshot, error ->
+
+
+
+            .addSnapshotListener(MetadataChanges.INCLUDE) { indexSnapshot, error ->
                 if (error != null) {
+                    offlineJob?.cancel()
                     Log.e("ChatListVM", "Ошибка снапшота userChats", error)
-                    syncState.value = SyncState.OFFLINE
+                    val firestoreError = error as? FirebaseFirestoreException
+                    val hasNetworkCause = generateSequence(error as Throwable?) { it.cause }
+                        .any { it is IOException }
+
+                    syncState.value = when {
+                        firestoreError?.code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+                                firestoreError?.code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ||
+                                hasNetworkCause -> SyncState.SERVER_UNAVAILABLE
+                        else -> SyncState.ERROR
+                    }
                     return@addSnapshotListener
                 }
 
@@ -220,9 +236,14 @@ class ChatListViewModel(application: Application) : AndroidViewModel(application
 
                 offlineJob?.cancel()
                 if (indexSnapshot.metadata.isFromCache) {
+
+
+                    syncState.value = SyncState.SYNCING
                     offlineJob = viewModelScope.launch {
-                        delay(OFFLINE_GRACE_MS)
-                        syncState.value = SyncState.OFFLINE
+                        delay(SERVER_SYNC_GRACE_MS)
+                        if (syncState.value == SyncState.SYNCING) {
+                            syncState.value = SyncState.SERVER_UNAVAILABLE
+                        }
                     }
                 } else {
                     syncState.value = SyncState.ONLINE
@@ -735,4 +756,4 @@ class ChatListViewModel(application: Application) : AndroidViewModel(application
     }
 }
 
-enum class SyncState { IDLE, SYNCING, ONLINE, OFFLINE }
+enum class SyncState { IDLE, SYNCING, ONLINE, OFFLINE, SERVER_UNAVAILABLE, ERROR }

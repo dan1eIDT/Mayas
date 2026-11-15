@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +66,7 @@ import com.dan1eidtj.chat.R
 import com.dan1eidtj.mayas.core_ui.emoji.EmojiCatalog
 import com.dan1eidtj.mayas.core_ui.emoji.EmojiGlyph
 import com.dan1eidtj.mayas.core_ui.ui.components.UserAvatarView
+import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 
 object Reactions {
     const val SEPARATOR = ","
@@ -146,12 +149,14 @@ private fun ReactionChip(
     onLongClick: () -> Unit
 ) {
     val description = stringResource(R.string.reaction_chip_description, group.emoji, group.userIds.size)
+    val mineChipBackground = accent.copy(alpha = 0.35f).compositeOver(background)
+    val mineChipContent = contrastingContentColor(mineChipBackground)
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .height(24.dp)
             .clip(shape)
-            .background(if (mine) accent.copy(alpha = 0.35f) else background)
+            .background(if (mine) mineChipBackground else background)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = description }
             .padding(start = 6.dp, end = 6.dp),
@@ -184,7 +189,7 @@ private fun ReactionChip(
             Text(
                 text = group.userIds.size.toString(),
                 fontSize = 12.sp,
-                color = if (mine) Color.White else contentColor,
+                color = if (mine) mineChipContent else contentColor,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -287,7 +292,7 @@ fun ReactionLimitToast(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xE61C1C1E))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -300,7 +305,7 @@ fun ReactionLimitToast(
             Spacer(Modifier.width(10.dp))
             Text(
                 text = stringResource(R.string.reactions_limit_premium),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp
             )
         }

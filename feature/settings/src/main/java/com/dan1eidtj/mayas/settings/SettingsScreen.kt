@@ -55,6 +55,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 import com.dan1eidtj.mayas.feature.auth.AuthVM
 import com.google.firebase.auth.FirebaseAuth
 import com.dan1eidtj.data.ChatMuteActions
@@ -187,9 +188,9 @@ fun SettingsScreen(
                         }
                     },
                     enabled = accountToSwitch != null && switchPassword.isNotBlank() && !vm.isLoading,
-                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent)
+                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
                 ) {
-                    if (vm.isLoading) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White)
+                    if (vm.isLoading) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MayasTheme.OnAccent)
                     else Text(stringResource(R.string.sign_in_action))
                 }
             },
@@ -339,7 +340,7 @@ fun SettingsScreen(
                     )
                     SettingsRow(
                         icon = Icons.Default.Extension,
-                        iconBackground = MayasTheme.GlowPurple,
+                        iconBackground = MayasTheme.Accent,
                         title = stringResource(R.string.plugins_title),
                         subtitle = stringResource(R.string.plugins_subtitle),
                         showDivider = true,
@@ -363,7 +364,7 @@ fun SettingsScreen(
                     )
                     SettingsRow(
                         icon = Icons.Default.Palette,
-                        iconBackground = MayasTheme.GlowPurple,
+                        iconBackground = MayasTheme.Accent,
                         title = stringResource(R.string.settings_themes_title),
                         subtitle = stringResource(R.string.settings_themes_subtitle),
                         onClick = onNavigateToThemes
@@ -438,7 +439,7 @@ fun SettingsScreen(
                     )
                     SettingsRow(
                         icon = Icons.Default.NotificationsOff,
-                        iconBackground = MayasTheme.GlowPurple,
+                        iconBackground = MayasTheme.Accent,
                         title = stringResource(R.string.settings_mass_mute_title),
                         subtitle = stringResource(R.string.settings_mass_mute_subtitle),
                         onClick = { setMassMute(!muteState.massActive) },
@@ -447,13 +448,13 @@ fun SettingsScreen(
                             Switch(
                                 checked = muteState.massActive,
                                 onCheckedChange = { setMassMute(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = MayasTheme.GlowPurple)
+                                colors = SwitchDefaults.colors(checkedThumbColor = MayasTheme.Accent)
                             )
                         }
                     )
                     SettingsRow(
                         icon = Icons.Default.AddComment,
-                        iconBackground = MayasTheme.GlowPurple,
+                        iconBackground = MayasTheme.Accent,
                         title = stringResource(R.string.settings_mass_mute_new_title),
                         subtitle = stringResource(R.string.settings_mass_mute_new_subtitle),
                         onClick = {
@@ -466,7 +467,7 @@ fun SettingsScreen(
                                 onCheckedChange = { checked ->
                                     muteUid?.let { ChatMuteActions.setMuteNewChatsInMassMode(it, checked) }
                                 },
-                                colors = SwitchDefaults.colors(checkedThumbColor = MayasTheme.GlowPurple)
+                                colors = SwitchDefaults.colors(checkedThumbColor = MayasTheme.Accent)
                             )
                         }
                     )
@@ -660,6 +661,7 @@ fun SettingsRow(
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val iconForeground = contrastingContentColor(iconBackground)
         Box(
             modifier = Modifier
                 .size(36.dp)
@@ -667,7 +669,7 @@ fun SettingsRow(
                 .background(iconBackground),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = iconForeground, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -796,7 +798,7 @@ fun AccountSwitchSheet(
                                     Icon(Icons.Default.Check, null, tint = MayasTheme.Accent)
                                 } else {
                                     IconButton(onClick = { onDeleteSession(session.uid) }) {
-                                        Icon(Icons.Default.Delete, null, tint = Color.Red.copy(alpha = 0.6f))
+                                        Icon(Icons.Default.Delete, null, tint = MayasTheme.Error.copy(alpha = 0.6f))
                                     }
                                 }
                             }
@@ -1210,7 +1212,7 @@ fun PrivacySubSection(vm: AuthVM, onNavigateToPremium: () -> Unit) {
                 checked = vm.isInvisible && vm.isPremium,
                 onCheckedChange = { vm.updateInvisibleMode(it) },
                 enabled = vm.isPremium,
-                colors = SwitchDefaults.colors(checkedThumbColor = MayasTheme.GlowPurple)
+                colors = SwitchDefaults.colors(checkedThumbColor = MayasTheme.Accent)
             )
         }
 
@@ -1390,7 +1392,7 @@ fun ActiveSessionsSubSection(vm: AuthVM) {
                     vm.endSession(session.id)
                     sessionToEnd = null
                 }) {
-                    Text(if (session.isCurrent) stringResource(R.string.settings_logout_title) else stringResource(R.string.session_end_action), color = Color.Red)
+                    Text(if (session.isCurrent) stringResource(R.string.settings_logout_title) else stringResource(R.string.session_end_action), color = MayasTheme.Error)
                 }
             },
             dismissButton = {
@@ -1463,7 +1465,7 @@ fun ActiveSessionsSubSection(vm: AuthVM) {
                     Icon(
                         Icons.Default.Close,
                         null,
-                        tint = Color.Red.copy(alpha = 0.6f),
+                        tint = MayasTheme.Error.copy(alpha = 0.6f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1483,7 +1485,7 @@ fun ActiveSessionsSubSection(vm: AuthVM) {
                             vm.endAllOtherSessions()
                             showEndAllConfirm = false
                         }) {
-                            Text(stringResource(R.string.session_end_action), color = Color.Red)
+                            Text(stringResource(R.string.session_end_action), color = MayasTheme.Error)
                         }
                     },
                     dismissButton = {
@@ -1496,7 +1498,7 @@ fun ActiveSessionsSubSection(vm: AuthVM) {
                 onClick = { showEndAllConfirm = true },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             ) {
-                Text(stringResource(R.string.session_end_others_action), color = Color.Red.copy(alpha = 0.8f), fontSize = 13.sp)
+                Text(stringResource(R.string.session_end_others_action), color = MayasTheme.Error.copy(alpha = 0.8f), fontSize = 13.sp)
             }
         }
     }
@@ -1770,7 +1772,7 @@ fun SecuritySubSection(vm: AuthVM, onNavigateToAuth: () -> Unit) {
                     },
                     enabled = pass.isNotBlank() && newEmail.contains("@") && !loading
                 ) {
-                    if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White)
+                    if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MayasTheme.OnAccent)
                     else Text(stringResource(R.string.update_action))
                 }
             },
@@ -1823,7 +1825,7 @@ fun SecuritySubSection(vm: AuthVM, onNavigateToAuth: () -> Unit) {
                     },
                     enabled = oldPass.isNotBlank() && newPass.length >= 6 && !loading
                 ) {
-                    if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White)
+                    if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MayasTheme.OnAccent)
                     else Text(stringResource(R.string.change_action))
                 }
             },

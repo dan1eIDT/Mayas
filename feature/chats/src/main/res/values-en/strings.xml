@@ -99,11 +99,35 @@
     <string name="empty_notifications_desc">Missed calls, system stuff, and promos\nwill show up here</string>
 
     <!-- ContactsSyncScreen -->
+    <string name="contacts_title">Contacts</string>
+    <string name="contacts_add_action">Add</string>
+    <string name="contacts_add_title">New contact</string>
+    <string name="contacts_add_search_label">@username or phone number</string>
+    <string name="contacts_custom_name_label">What should this contact be called?</string>
+    <string name="contacts_find_action">Find</string>
+    <string name="contacts_user_not_found">Mayas user not found</string>
+    <string name="contacts_save_failed">Could not save contact</string>
+    <string name="contacts_load_failed">Could not load contacts</string>
+    <string name="contacts_remove_failed">Could not remove contact</string>
+    <string name="contacts_edit_title">Edit contact</string>
+    <string name="contacts_remove_title">Remove contact?</string>
+    <string name="contacts_remove_message">Remove %1$s from your Mayas contacts?</string>
+    <string name="contacts_edit_action">Edit name</string>
+    <string name="contacts_delete_action">Delete</string>
+    <string name="contacts_remove_action">Remove contact</string>
+    <string name="contacts_sync_action">Sync contacts</string>
+    <string name="contacts_search_hint">Search contacts</string>
+    <string name="contacts_saved_section">My contacts · %1$d</string>
+    <string name="contacts_empty_title">No contacts yet</string>
+    <string name="contacts_search_empty">No matches</string>
+    <string name="contacts_empty_desc">Add a user by username or phone number, or sync your address book.</string>
+    <string name="contacts_sync_permission_title">Sync your address book</string>
+    <string name="contacts_sync_permission_desc">Mayas checks address-book numbers against its account index. Only matched users and their names are saved to your account; the full address book is not uploaded.</string>
     <string name="error_read_contacts_failed">Failed to read contacts</string>
     <string name="contacts_in_mayas_title">Contacts on Mayas</string>
     <string name="searching_friends">Looking for your friends on Mayas…</string>
     <string name="contacts_permission_needed">Contacts access needed</string>
-    <string name="contacts_permission_desc">Mayas will match numbers from your address book against registered users — your contacts\' numbers are never uploaded</string>
+    <string name="contacts_permission_desc">Mayas checks address-book numbers against its account index. Only matched users are added to your list; names and numbers of other contacts are not saved to your account.</string>
     <string name="allow_access">Allow access</string>
     <string name="something_went_wrong">Something went wrong</string>
     <string name="retry_action">Retry</string>
@@ -116,12 +140,14 @@
     <string name="not_on_mayas_label">Not on Mayas</string>
 
     <!-- ChatListScreen -->
-    <string name="waiting_for_network_dots">Waiting for network%1$s</string>
-    <string name="no_connection_dots">No connection%1$s</string>
+    <string name="waiting_for_network_dots">Connecting%1$s</string>
+    <string name="no_connection_dots">No connection to server%1$s</string>
+    <string name="no_internet_dots">No internet connection%1$s</string>
+    <string name="sync_error_dots">Sync error%1$s</string>
     <string name="create_channel">Create channel</string>
     <string name="invite_friend_action">Invite a friend</string>
     <string name="invite_friend_share_text">Join Mayas, you won\'t regret it) - https://dan1eidt.github.io/mayas-site/</string>
-    <string name="find_contacts_action">Find contacts</string>
+    <string name="find_contacts_action">Contacts</string>
     <string name="search_chats_action">Search chats</string>
     <string name="error_open_link_failed">Failed to open link: %1$s</string>
     <string name="pinned_chats_section_label">PINNED CHATS</string>
@@ -179,4 +205,26 @@
     <string name="mesh_online">Online Mesh</string>
     <string name="message_transport_mesh">(не переведено)</string>
     <string name="set_emoji_status">Set emoji status</string>
+    <string name="contacts_first_name">First name</string>
+    <string name="contacts_last_name">Last name</string>
+    <string name="contacts_note">Note</string>
+    <string name="contacts_note_hint">Add a private note…</string>
+    <string name="contacts_note_private">Only you can see this note.</string>
+    <string name="contacts_suggest_photo">Suggest a photo for %1$s</string>
+    <string name="contacts_suggest_photo_desc">Send a photo to the user for approval</string>
+    <string name="contacts_set_personal_photo">Set a photo for %1$s</string>
+    <string name="contacts_set_personal_photo_desc">Choose an image that only you will see</string>
+    <string name="contacts_personal_photo_active">Personal contact photo</string>
+    <string name="contacts_remove_personal_photo">Remove personal photo</string>
+    <string name="contacts_personal_photo_info">You can replace this contact’s photo with one of your choice. Only you will see it.</string>
+    <string name="contacts_photo_uploading">Processing photo…</string>
+    <string name="contacts_photo_failed">Could not upload the photo</string>
+    <string name="contacts_done">Done</string>
+    <string name="contact_photo_suggestion_title">Photo suggestion</string>
+    <string name="contact_photo_suggestion_body">%1$s suggests a photo for your profile</string>
+    <string name="contact_photo_accept">Set photo</string>
+    <string name="contact_photo_decline">Decline</string>
+    <string name="contact_photo_response_failed">Could not process the photo suggestion</string>
+    <string name="contact_photo_accepted">Photo updated</string>
+    <string name="contact_photo_declined">Suggestion declined</string>
 </resources>

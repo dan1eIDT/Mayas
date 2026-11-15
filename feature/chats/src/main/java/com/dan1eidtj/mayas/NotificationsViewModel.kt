@@ -18,12 +18,14 @@ import kotlinx.coroutines.tasks.await
 enum class NotificationType(val raw: String) {
     MISSED_CALL("missed_call"),
     SYSTEM("system"),
-    PROMO("promo");
+    PROMO("promo"),
+    CONTACT_PHOTO_SUGGESTION("contact_photo_suggestion");
 
     companion object {
         fun fromRaw(raw: String?): NotificationType = when (raw) {
             MISSED_CALL.raw -> MISSED_CALL
             PROMO.raw -> PROMO
+            CONTACT_PHOTO_SUGGESTION.raw -> CONTACT_PHOTO_SUGGESTION
             else -> SYSTEM
         }
     }
@@ -117,6 +119,48 @@ class NotificationsViewModel(application: Application) : AndroidViewModel(applic
                 batch.commit().await()
             } catch (e: Exception) {
                 Log.e("NotificationsVM", "Ошибка массовой отметки прочитанным", e)
+            }
+        }
+    }
+
+    fun respondToContactPhotoSuggestion(
+        id: String,
+        accept: Boolean,
+        onComplete: (Exception?) -> Unit = {}
+    ) {
+        val uid = myUid ?: return onComplete(IllegalStateException("Не удалось определить аккаунт"))
+        val ref = collectionRef()?.document(id) ?: return onComplete(IllegalStateException("Уведомление не найдено"))
+        viewModelScope.launch {
+            try {
+                db.runTransaction { transaction ->
+                    val current = transaction.get(ref)
+                    if (!current.exists() || current.getString("type") != NotificationType.CONTACT_PHOTO_SUGGESTION.raw) {
+                        throw IllegalStateException("Предложение фотографии не найдено")
+                    }
+                    if (current.getString("status") != "pending") {
+                        throw IllegalStateException("Это предложение уже обработано")
+                    }
+                    if (accept) {
+                        val photoUrl = current.getString("photoUrl").orEmpty()
+                        if (photoUrl.isBlank()) throw IllegalStateException("Фотография недоступна")
+                        transaction.update(
+                            db.collection("users").document(uid),
+                            mapOf("avatarUrl" to photoUrl, "useCustomAvatar" to true)
+                        )
+                    }
+                    transaction.update(
+                        ref,
+                        mapOf(
+                            "status" to if (accept) "accepted" else "declined",
+                            "isRead" to true
+                        )
+                    )
+                    true
+                }.await()
+                onComplete(null)
+            } catch (e: Exception) {
+                Log.e("NotificationsVM", "Не удалось обработать предложение фотографии", e)
+                onComplete(e)
             }
         }
     }

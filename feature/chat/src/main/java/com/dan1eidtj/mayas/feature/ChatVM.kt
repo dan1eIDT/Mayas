@@ -374,6 +374,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
     private var messagesListener: ListenerRegistration? = null
     private var userListener: ListenerRegistration? = null
+    private var contactOverridesListener: ListenerRegistration? = null
     private var chatDocListener: ListenerRegistration? = null
     private var pinnedMessagesListener: ListenerRegistration? = null
 
@@ -392,7 +393,26 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
 
     private var userListenerChatId: String? = null
+    private var partnerProfileName: String = ""
+    private var partnerProfileAvatarUrl: String? = null
+    private var partnerProfileUsesCustomAvatar: Boolean = true
+    private var partnerContactFirstName: String = ""
+    private var partnerContactLastName: String = ""
+    private var partnerContactLegacyName: String = ""
+    private var partnerContactDeviceName: String = ""
+    private var partnerPersonalAvatarUrl: String = ""
     private val typingStateByChat = mutableMapOf<String, Boolean>()
+
+    private fun applyPartnerContactOverrides() {
+        val localName = listOf(partnerContactFirstName.trim(), partnerContactLastName.trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { partnerContactLegacyName.trim() }
+            .ifBlank { partnerContactDeviceName.trim() }
+        partnerName = localName.ifBlank { partnerProfileName.ifBlank { "User" } }
+        partnerAvatarUrl = partnerPersonalAvatarUrl.takeIf { it.isNotBlank() } ?: partnerProfileAvatarUrl
+        partnerUseCustomAvatar = if (partnerPersonalAvatarUrl.isNotBlank()) true else partnerProfileUsesCustomAvatar
+    }
 
     var partnerUseCustomAvatar by mutableStateOf(true)
         private set
@@ -808,7 +828,15 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         chatDocListener?.remove(); chatDocListener = null
         pinnedMessagesListener?.remove(); pinnedMessagesListener = null
         userListener?.remove(); userListener = null
+        contactOverridesListener?.remove(); contactOverridesListener = null
         userListenerChatId = null
+        partnerProfileName = ""
+        partnerProfileAvatarUrl = null
+        partnerContactFirstName = ""
+        partnerContactLastName = ""
+        partnerContactLegacyName = ""
+        partnerContactDeviceName = ""
+        partnerPersonalAvatarUrl = ""
         partnerHasBlockedMe = false
         myProfileListener?.remove(); myProfileListener = null
         listeningUid = null
@@ -974,6 +1002,11 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             clearSearch()
             draftAppliedForChatId = null
             draftSaveJob?.cancel()
+            userListener?.remove()
+            userListener = null
+            contactOverridesListener?.remove()
+            contactOverridesListener = null
+            userListenerChatId = null
         }
         if (currentChatId != chatId) {
             isPublicChannel = false
@@ -1091,7 +1124,33 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         if (targetUid != null && userListenerChatId != chatId) {
             partnerHasBlockedMe = false
             userListener?.remove()
+            contactOverridesListener?.remove()
+            partnerProfileName = ""
+            partnerProfileAvatarUrl = null
+            partnerProfileUsesCustomAvatar = true
+            partnerContactFirstName = ""
+            partnerContactLastName = ""
+            partnerContactLegacyName = ""
+            partnerContactDeviceName = ""
+            partnerPersonalAvatarUrl = ""
             userListenerChatId = chatId
+
+            contactOverridesListener = db.collection("users").document(uid)
+                .collection("private").document("savedContacts")
+                .addSnapshotListener { savedDoc, savedError ->
+                    if (savedError != null) {
+                        Log.w("ChatVM", "Не удалось получить локальные данные контакта", savedError)
+                        return@addSnapshotListener
+                    }
+                    val contacts = savedDoc?.get("contacts") as? Map<*, *>
+                    val contact = contacts?.get(targetUid) as? Map<*, *>
+                    partnerContactFirstName = contact?.get("customFirstName") as? String ?: ""
+                    partnerContactLastName = contact?.get("customLastName") as? String ?: ""
+                    partnerContactLegacyName = contact?.get("customName") as? String ?: ""
+                    partnerContactDeviceName = contact?.get("deviceName") as? String ?: ""
+                    partnerPersonalAvatarUrl = contact?.get("personalAvatarUrl") as? String ?: ""
+                    applyPartnerContactOverrides()
+                }
 
             userListener = db.collection("users").document(targetUid)
                 .addSnapshotListener { doc, error ->
@@ -1122,10 +1181,11 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                         val isTypingInThisChat = typingMap?.get(chatId) == true
 
                         typingText = if (isTypingInThisChat) "печатает..." else ""
-                        partnerName = doc.getString("name") ?: doc.getString("username") ?: "User"
-                        partnerAvatarUrl = if (photoAllowed) doc.getString("avatarUrl") else null
+                        partnerProfileName = doc.getString("name") ?: doc.getString("username") ?: "User"
+                        partnerProfileAvatarUrl = if (photoAllowed) doc.getString("avatarUrl") else null
+                        partnerProfileUsesCustomAvatar = if (photoAllowed) doc.getBoolean("useCustomAvatar") ?: true else false
+                        applyPartnerContactOverrides()
                         partnerEmoji = doc.getString("emojiStatus")
-                        partnerUseCustomAvatar = if (photoAllowed) doc.getBoolean("useCustomAvatar") ?: true else false
                         partnerProfileIcon = doc.getString("profileIcon") ?: "face"
                         partnerProfileGlow = doc.getString("profileGlow") ?: "purple"
                         partnerIsPremium = doc.getBoolean("isPremium") ?: false

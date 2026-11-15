@@ -152,6 +152,10 @@ fun MeshScreen(onBack: () -> Unit) {
                     Text(stringResource(R.string.mesh_diagnostics), color = MayasTheme.TextPrimary, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     MeshInfoRow(stringResource(R.string.mesh_state_label), statusText)
+                    MeshInfoRow(
+                        stringResource(R.string.mesh_background_service),
+                        stringResource(if (state.backgroundServiceActive) R.string.mesh_background_active else R.string.mesh_background_inactive)
+                    )
                     MeshInfoRow(stringResource(R.string.mesh_reason_label), reasonText)
                     MeshInfoRow(
                         stringResource(R.string.mesh_internet_label),
@@ -213,7 +217,7 @@ fun MeshScreen(onBack: () -> Unit) {
                             }
                             Text(
                                 peer.pingMs?.let { stringResource(R.string.mesh_ping_value, it) } ?: "…",
-                                color = MayasTheme.GlowGreen,
+                                color = MayasTheme.Online,
                                 fontSize = 12.sp
                             )
                             TextButton(onClick = {
@@ -257,7 +261,7 @@ fun MeshScreen(onBack: () -> Unit) {
                         if (!selectedPeer?.mayasUid.isNullOrBlank() && selectedPeer?.identityVerified != true) {
                             Text(stringResource(R.string.mesh_peer_identity_pending), color = MayasTheme.ErrorRed, fontSize = 11.sp)
                         } else if (selectedPeer?.identityVerified == true) {
-                            Text(stringResource(R.string.mesh_peer_identity_verified), color = MayasTheme.GlowGreen, fontSize = 11.sp)
+                            Text(stringResource(R.string.mesh_peer_identity_verified), color = MayasTheme.Success, fontSize = 11.sp)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -327,7 +331,7 @@ private fun MeshTabButton(label: String, selected: Boolean, modifier: Modifier =
         modifier = modifier,
         colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
             containerColor = if (selected) MayasTheme.Accent else MayasTheme.Surface,
-            contentColor = if (selected) Color.White else MayasTheme.TextSecondary
+            contentColor = if (selected) MayasTheme.OnAccent else MayasTheme.TextSecondary
         )
     ) {
         Text(label, fontSize = 12.sp, maxLines = 1)
@@ -371,22 +375,10 @@ private fun MeshMessageRow(message: MeshMessage, timeFormat: SimpleDateFormat) {
                 timeFormat.format(Date(message.timestamp)),
                 message.hops
             ),
-            color = Color(0xFFFFC107),
+            color = MayasTheme.Accent,
             fontSize = 11.sp
         )
         Text(message.text, color = MayasTheme.TextPrimary, fontSize = 14.sp)
-        if (message.outgoing && message.privateChat) {
-            val deliveryText = when {
-                message.deliveryFailed -> stringResource(R.string.mesh_message_failed)
-                message.delivered -> stringResource(R.string.mesh_message_delivered)
-                else -> stringResource(R.string.mesh_message_pending)
-            }
-            Text(
-                text = deliveryText,
-                color = if (message.deliveryFailed) MayasTheme.ErrorRed else MayasTheme.TextSecondary,
-                fontSize = 11.sp
-            )
-        }
         if (message.outgoing && message.privateChat) {
             val deliveryText = when {
                 message.deliveryFailed -> stringResource(R.string.mesh_message_failed)

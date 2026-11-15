@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 
 enum class InstallSource {
     GITHUB,
@@ -101,4 +102,4 @@ val InstallSource.accentColor: Color
 val InstallSource.onAccentColor: Color
     @Composable
     @ReadOnlyComposable
-    get() = if (this == InstallSource.GITHUB) Color.Black else Color.White
+    get() = contrastingContentColor(accentColor)

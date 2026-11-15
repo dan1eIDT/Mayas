@@ -341,9 +341,6 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
                 }
                 write
                     .addOnSuccessListener {
-                        // Включаем self-listener только ПОСЛЕ подтверждённой записи —
-                        // иначе он поймает состояние "документа ещё нет" до первого
-                        // set() и тут же ложно разлогинит нас самих.
                         startSelfSessionListener(uid, deviceId)
                         startRemoteSessionsListener(uid, deviceId)
                     }
@@ -740,8 +737,8 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
                 user = loggedUser
                 val uid = loggedUser?.uid
                 if (uid != null) {
-                    // Keep a Keystore-encrypted local fallback so account switching does not
-                    // require the user to retype the password when the optional token API is down.
+
+
                     accountTokenStore.putPassword(uid, pass)
                     loadUserData(uid)
                     bindSessionTracking(uid)
@@ -770,8 +767,8 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
 
                         loggedUser.getIdToken(true).addOnCompleteListener {
                             showVerifyScreen = false
-                            // Token issuance is best-effort: normal Firebase login must keep working
-                            // even if the optional account-token backend is unavailable.
+
+
                             saveAccountTokenForCurrentUser()
                             onSuccess()
                         }
@@ -855,10 +852,10 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
                     "createdAt" to com.google.firebase.Timestamp(
                         java.util.Date(u.metadata?.creationTimestamp?.takeIf { it > 0L } ?: System.currentTimeMillis())
                     ),
-                    // Верификация и роль — явные дефолты для новых юзеров.
-                    // Firestore rules всё равно требуют rank=0 и verification=false
-                    // на create, это просто делает документ сразу читаемым без
-                    // дополнительных .get(..., default) на клиенте.
+
+
+
+
                     "rank" to 0,
                     "verification" to false
                 )
@@ -868,14 +865,14 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
                     var mainUsernameClaimed = false
                     var profileCreated = false
                     try {
-                        // Сначала атомарно резервируем имя на сервере, затем создаём профиль.
-                        // Это синхронизирует регистрацию с резервированием дополнительных username.
+
+
                         BackendApi.registerMainUsername(cleanUsername)
                         mainUsernameClaimed = true
                         db.collection("users").document(u.uid).set(userMap).await()
                         profileCreated = true
-                        // Turns the short-lived PENDING_MAIN reservation into a permanent claim and
-                        // keeps the profile username in sync with the shared username registry.
+
+
                         BackendApi.changeMainUsername(cleanUsername)
 
                         user = auth.currentUser
@@ -925,15 +922,15 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
 
     fun logout() {
         isAddingAccount = false
-        // Снимаем self-listener ДО удаления документа сессии — иначе поймаем
-        // своё же удаление как "сессию завершили с другого устройства" и
-        // рекурсивно ещё раз вызовем logout().
+
+
+
         val uid = auth.currentUser?.uid
         val deviceId = myDeviceId
         if (uid != null) {
             val token = runCatching { accountTokenStore.get(uid) }.getOrNull()
-            // Remove the local secret immediately; server revocation is best-effort and may
-            // fail offline, but must never prevent logout.
+
+
             accountTokenStore.remove(uid)
             if (token != null && deviceId != null) {
                 viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1058,8 +1055,8 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
                     switchUsingSavedPassword(targetUid, onPasswordRequired, onError, onSuccess)
                 }
                 AccountTokenApi.ExchangeResult.Unavailable -> {
-                    // Token API may be unreachable in some networks; use the locally encrypted
-                    // credential fallback before showing a password dialog.
+
+
                     switchUsingSavedPassword(targetUid, onPasswordRequired, onError, onSuccess)
                 }
                 is AccountTokenApi.ExchangeResult.Ok -> {
@@ -1473,10 +1470,22 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
 
 
     fun getMyPhone(onResult: (String) -> Unit) {
-        val uid = auth.currentUser?.uid ?: run { onResult(""); return }
+        getMyPhone(onResult = onResult, onError = {})
+    }
+
+    fun getMyPhone(
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val uid = auth.currentUser?.uid ?: run {
+            onError("Пользователь не авторизован")
+            return
+        }
         db.collection("users").document(uid).collection("private").document("contact").get()
             .addOnSuccessListener { doc -> onResult(doc.getString("phone") ?: "") }
-            .addOnFailureListener { onResult("") }
+            .addOnFailureListener { error ->
+                onError(error.localizedMessage ?: "Не удалось проверить номер телефона")
+            }
     }
 
 
@@ -1505,7 +1514,7 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
             }
 
             if (normalized == oldPhone) {
-                // Номер не поменялся, писать нечего
+
                 onSuccess()
                 return@addOnSuccessListener
             }
@@ -1578,8 +1587,8 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
             try {
                 when (val result = buyShopItemViaBackend(id)) {
                     is BuyItemResult.Success -> {
-                        // Reflect the authoritative backend result immediately; the Firestore
-                        // listener will subsequently reconcile the profile snapshot.
+
+
                         userData = userData + ("balance" to result.newBalance.toString())
                         if (result.itemId !in ownedItems) ownedItems = ownedItems + result.itemId
                         onSuccess()
@@ -1632,8 +1641,8 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
                     val snapshot = transaction.get(userRef)
                     @Suppress("UNCHECKED_CAST")
                     val inventory = snapshot.get("ownedItems") as? List<Any?> ?: emptyList()
-                    // Validate against the latest document inside the same transaction
-                    // that updates the equipped field, not a potentially stale Compose state.
+
+
                     if (id != "default" && id != "none" && id !in inventory) {
                         throw IllegalStateException("ITEM_NOT_OWNED")
                     }

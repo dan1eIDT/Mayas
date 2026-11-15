@@ -142,7 +142,9 @@
     <string name="mesh_transport_button">Переключить передачу через Mesh</string>
     <string name="mesh_transport_status">Mesh · стандартное оформление</string>
     <string name="mesh_transport_disabled">Обычная отправка Mayas включена</string>
-    <string name="mesh_transport_warning">Сообщения Mesh отправляются напрямую подключённому устройству, без эффектов и оформления. Сквозного шифрования нет, личность устройства криптографически не подтверждается.</string>
+    <string name="mesh_transport_manual_enabled">Ручная передача через Mesh включена</string>
+    <string name="mesh_transport_manual_disabled">Включена обычная передача Mayas</string>
+    <string name="mesh_transport_warning">Mesh-сообщения отправляются напрямую подключённому устройству, без эффектов и оформления. Отдельного сквозного шифрования содержимого пока нет; личность устройства проверяется подписью через ключ Firebase.</string>
     <string name="mesh_transport_text_only">Через Mesh доступны только обычные текстовые сообщения без расписания, медиа и эффектов.</string>
     <string name="mesh_transport_unavailable">Собеседник больше не подключён к Mesh. Сообщение не отправлено.</string>
     <string name="message_transport_mesh">Mesh</string>

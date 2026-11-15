@@ -18,7 +18,7 @@ android {
         applicationId = "com.dan1eidtj.mayas"
         minSdk = 24
         versionCode = 8
-        versionName = "1.3.1р"
+        versionName = "1.3.2"
         multiDexEnabled = true
         val properties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")

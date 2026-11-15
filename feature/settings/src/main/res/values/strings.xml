@@ -411,6 +411,9 @@
     <string name="mesh_grant_permissions">Выдать разрешения</string>
     <string name="mesh_diagnostics">Диагностика</string>
     <string name="mesh_state_label">Состояние</string>
+    <string name="mesh_background_service">Фоновая служба</string>
+    <string name="mesh_background_active">Работает</string>
+    <string name="mesh_background_inactive">Не запущена</string>
     <string name="mesh_reason_label">Режим</string>
     <string name="mesh_internet_label">Интернет</string>
     <string name="mesh_yes">Есть</string>

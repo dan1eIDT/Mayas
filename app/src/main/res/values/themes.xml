@@ -29,6 +29,7 @@
     <style name="Theme.App" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/app_background</item>
         <item name="colorPrimary">@color/primary</item>
+        <item name="colorAccent">@color/primary</item>
         <item name="colorOnPrimary">@color/on_primary</item>
         <item name="colorSurface">@color/app_background</item>
         <item name="colorOnSurface">@color/on_surface</item>

@@ -15,6 +15,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF as AndroidRectF
 import android.graphics.Shader
 import com.dan1eidtj.mayas.ui.R
+import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
@@ -168,21 +169,21 @@ fun ImageCropEditorDialog(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0B0B0F))
+                .background(MayasTheme.Background)
                 .systemBarsPadding()
         ) {
             when {
                 state == null && !loadFailed -> CircularProgressIndicator(
-                    color = Color.White,
+                    color = MayasTheme.Accent,
                     modifier = Modifier.align(Alignment.Center)
                 )
                 state == null -> Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(stringResource(R.string.image_editor_load_failed), color = Color.White)
+                    Text(stringResource(R.string.image_editor_load_failed), color = MayasTheme.TextPrimary)
                     TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.image_editor_cancel), color = AccentLight)
+                        Text(stringResource(R.string.image_editor_cancel), color = MayasTheme.Accent)
                     }
                 }
                 else -> EditorContent(
@@ -220,9 +221,6 @@ private const val MAX_DECODE_SIDE = 2048
 private const val MAX_OUTPUT_SIDE = 2200f
 private const val MAX_VIEW_SCALE = 6f
 
-private val Accent = Color(0xFF6500FF)
-private val AccentLight = Color(0xFFC8A9FF)
-private val PanelColor = Color(0xFF141418)
 private val SliderThumbRadius = 9.dp
 
 // Эти строки можно вынести в strings.xml, если нужна локализация.
@@ -783,18 +781,21 @@ private fun EditorContent(
     onSave: (EditSnapshot) -> Unit
 ) {
     var tab by remember { mutableStateOf(EditorTab.CROP) }
+    val panelColor = MayasTheme.Surface
+    val primaryTextColor = MayasTheme.TextPrimary
+    val accentLightColor = MayasTheme.AccentLight
     Column(Modifier.fillMaxSize()) {
         if (saveFailed) {
             Text(
                 text = stringResource(R.string.image_editor_save_failed),
-                color = Color(0xFFFF7777),
+                color = MayasTheme.ErrorRed,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
             )
         }
         PreviewArea(state, cropMode = tab == EditorTab.CROP, modifier = Modifier.weight(1f).fillMaxWidth())
-        Column(Modifier.fillMaxWidth().background(PanelColor)) {
+        Column(Modifier.fillMaxWidth().background(panelColor)) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -817,7 +818,7 @@ private fun EditorContent(
                 TextButton(onClick = onCancel, enabled = !busy) {
                     Text(
                         text = stringResource(R.string.image_editor_cancel).uppercase(),
-                        color = Color.White,
+                        color = primaryTextColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -833,11 +834,11 @@ private fun EditorContent(
                 }
                 TextButton(onClick = { onSave(state.snapshot()) }, enabled = state.ready && !busy) {
                     if (busy) {
-                        CircularProgressIndicator(Modifier.size(18.dp), color = AccentLight, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(18.dp), color = accentLightColor, strokeWidth = 2.dp)
                     } else {
                         Text(
                             text = stringResource(R.string.image_editor_apply).uppercase(),
-                            color = AccentLight,
+                            color = accentLightColor,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -850,12 +851,13 @@ private fun EditorContent(
 
 @Composable
 private fun TabIcon(tab: EditorTab, selected: Boolean, onClick: () -> Unit) {
-    val tint = if (selected) AccentLight else Color.White.copy(alpha = 0.75f)
+    val tint = if (selected) MayasTheme.Accent else MayasTheme.TextSecondary
+    val surfaceColor = MayasTheme.Surface
     Box(
         modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(24.dp)) { drawTabIcon(tab, tint, PanelColor) }
+        Canvas(Modifier.size(24.dp)) { drawTabIcon(tab, tint, surfaceColor) }
     }
 }
 
@@ -1016,7 +1018,7 @@ private fun CropControls(state: EditorState) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (state.fixedByCaller) {
             Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.CenterStart) {
-                Text(Txt.FIXED_FORMAT, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+                Text(Txt.FIXED_FORMAT, color = MayasTheme.TextSecondary, fontSize = 13.sp)
             }
         } else {
             LazyRow(
@@ -1101,7 +1103,7 @@ private fun SliderRow(
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = MayasTheme.TextPrimary,
             fontSize = 13.sp,
             maxLines = 1,
             modifier = Modifier
@@ -1111,7 +1113,7 @@ private fun SliderRow(
         TgSlider(value, range, defaultValue, snap, onChange, Modifier.weight(1f).fillMaxHeight())
         Text(
             text = valueText,
-            color = Color.White.copy(alpha = 0.8f),
+            color = MayasTheme.TextSecondary,
             fontSize = 13.sp,
             textAlign = TextAlign.End,
             modifier = Modifier.width(40.dp)
@@ -1130,6 +1132,8 @@ private fun TgSlider(
 ) {
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onChange)
+    val accentColor = MayasTheme.Accent
+    val inactiveTrackColor = MayasTheme.Outline
     val span = range.endInclusive - range.start
     Canvas(
         modifier
@@ -1164,20 +1168,20 @@ private fun TgSlider(
         val trackWidth = 2.dp.toPx()
         fun xAt(v: Float) = pad + ((v - range.start) / span).coerceIn(0f, 1f) * usable
         drawLine(
-            Color.White.copy(alpha = 0.25f),
+            inactiveTrackColor,
             Offset(pad, cy),
             Offset(pad + usable, cy),
             strokeWidth = trackWidth,
             cap = StrokeCap.Round
         )
         drawLine(
-            Accent,
+            accentColor,
             Offset(xAt(defaultValue), cy),
             Offset(xAt(value), cy),
             strokeWidth = trackWidth,
             cap = StrokeCap.Round
         )
-        drawCircle(Color.White, radius = pad, center = Offset(xAt(value), cy))
+        drawCircle(accentColor, radius = pad, center = Offset(xAt(value), cy))
     }
 }
 
@@ -1218,6 +1222,8 @@ private fun FilterControls(state: EditorState) {
 
 @Composable
 private fun FilterThumb(thumb: Bitmap, filter: ImageEditFilter, selected: Boolean, label: String, onClick: () -> Unit) {
+    val accentColor = MayasTheme.Accent
+    val secondaryTextColor = MayasTheme.TextSecondary
     val paint = remember(filter) {
         newBitmapPaint(if (filter == ImageEditFilter.ORIGINAL) null else filter.matrixArray())
     }
@@ -1230,7 +1236,7 @@ private fun FilterThumb(thumb: Bitmap, filter: ImageEditFilter, selected: Boolea
             Modifier
                 .size(64.dp)
                 .clip(shape)
-                .then(if (selected) Modifier.border(2.dp, Accent, shape) else Modifier)
+                .then(if (selected) Modifier.border(2.dp, accentColor, shape) else Modifier)
         ) {
             drawIntoCanvas {
                 it.nativeCanvas.drawBitmap(thumb, null, AndroidRectF(0f, 0f, size.width, size.height), paint)
@@ -1238,7 +1244,7 @@ private fun FilterThumb(thumb: Bitmap, filter: ImageEditFilter, selected: Boolea
         }
         Text(
             text = label,
-            color = if (selected) AccentLight else Color.White.copy(alpha = 0.75f),
+            color = if (selected) accentColor else secondaryTextColor,
             fontSize = 11.sp,
             modifier = Modifier.padding(top = 4.dp)
         )
@@ -1247,27 +1253,32 @@ private fun FilterThumb(thumb: Bitmap, filter: ImageEditFilter, selected: Boolea
 
 @Composable
 private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val accentColor = MayasTheme.Accent
+    val surfaceVariantColor = MayasTheme.SurfaceVariant
+    val textColor = MayasTheme.TextPrimary
     Box(
         Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) Accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f))
+            .background(if (selected) accentColor.copy(alpha = 0.18f) else surfaceVariantColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        Text(text, color = if (selected) AccentLight else Color.White, fontSize = 13.sp)
+        Text(text, color = if (selected) accentColor else textColor, fontSize = 13.sp)
     }
 }
 
 @Composable
 private fun PillButton(text: String, onClick: () -> Unit) {
+    val surfaceVariantColor = MayasTheme.SurfaceVariant
+    val textColor = MayasTheme.TextPrimary
     Box(
         Modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.08f))
+            .background(surfaceVariantColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp)
     ) {
-        Text(text, color = Color.White, fontSize = 13.sp)
+        Text(text, color = textColor, fontSize = 13.sp)
     }
 }
 

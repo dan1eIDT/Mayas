@@ -157,16 +157,16 @@ private fun PaywallScreen(
     }
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = MayasTheme.Background,
         topBar = {
             TopAppBar(
-                title = { Text("MAYAS+", color = Color.White, fontWeight = FontWeight.Bold) },
+                title = { Text("MAYAS+", color = MayasTheme.TextPrimary, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MayasTheme.IconPrimary)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MayasTheme.Background)
             )
         },
         bottomBar = {
@@ -176,7 +176,7 @@ private fun PaywallScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xFF0D0D0D).copy(alpha = 0.98f))
+                                colors = listOf(Color.Transparent, MayasTheme.Background.copy(alpha = 0.98f))
                             )
                         )
                         .padding(16.dp)
@@ -197,7 +197,7 @@ private fun PaywallScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF0C0914), Color(0xFF130E22), Color(0xFF231B0E))
+                        listOf(MayasTheme.Background, MayasTheme.Surface, MayasTheme.SurfaceVariant)
                     )
                 )
         ) {
@@ -256,16 +256,16 @@ fun ManageSubscriptionScreen(
     var showCancelDialog by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = MayasTheme.Background,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.manage_mayas_plus), color = Color.White, fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.manage_mayas_plus), color = MayasTheme.TextPrimary, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = MayasTheme.IconPrimary)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MayasTheme.Background)
             )
         }
     ) { padding ->
@@ -274,7 +274,7 @@ fun ManageSubscriptionScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF0C0914), Color(0xFF151026), Color(0xFF0D0D0D))
+                        listOf(MayasTheme.Background, MayasTheme.Surface, MayasTheme.SurfaceVariant)
                     )
                 )
         ) {
@@ -332,8 +332,8 @@ fun ManageSubscriptionScreen(
     if (showCancelDialog) {
         AlertDialog(
             onDismissRequest = { showCancelDialog = false },
-            containerColor = Color(0xFF1E1A29),
-            title = { Text(stringResource(R.string.cancel_mayas_plus_confirm), color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = MayasTheme.Surface,
+            title = { Text(stringResource(R.string.cancel_mayas_plus_confirm), color = MayasTheme.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     stringResource(R.string.cancel_sub_warning),
@@ -347,7 +347,7 @@ fun ManageSubscriptionScreen(
                         onCancelSubscription()
                     }
                 ) {
-                    Text(stringResource(R.string.yes_cancel), color = Color(0xFFE74C3C), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.yes_cancel), color = MayasTheme.Error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -371,7 +371,7 @@ private fun ActiveSubscriptionCard() {
             .clip(RoundedCornerShape(24.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(MayasTheme.GlowGold.copy(alpha = 0.2f), Color(0xFF1E162D))
+                    listOf(MayasTheme.GlowGold.copy(alpha = 0.16f), MayasTheme.SurfaceVariant)
                 )
             )
             .border(
@@ -390,7 +390,7 @@ private fun ActiveSubscriptionCard() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Verified, contentDescription = null, tint = MayasTheme.GlowGold, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("MAYAS+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("MAYAS+", color = MayasTheme.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 Box(
                     modifier = Modifier
@@ -403,7 +403,7 @@ private fun ActiveSubscriptionCard() {
             }
 
             Spacer(Modifier.height(16.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+            HorizontalDivider(color = MayasTheme.Divider)
             Spacer(Modifier.height(16.dp))
 
             Row(
@@ -412,7 +412,7 @@ private fun ActiveSubscriptionCard() {
             ) {
                 Column {
                     Text(stringResource(R.string.next_billing_date), color = MayasTheme.TextSecondary, fontSize = 12.sp)
-                    Text(stringResource(R.string.never_label), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.never_label), color = MayasTheme.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(stringResource(R.string.plan_label), color = MayasTheme.TextSecondary, fontSize = 12.sp)
@@ -442,7 +442,7 @@ private fun PlanSelectionSection(
                     .background(if (isSelected) MayasTheme.GlowGold.copy(alpha = 0.15f) else MayasTheme.Surface)
                     .border(
                         width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) MayasTheme.GlowGold else Color.White.copy(alpha = 0.08f),
+                        color = if (isSelected) MayasTheme.GlowGold else MayasTheme.Outline,
                         shape = RoundedCornerShape(20.dp)
                     )
                     .bounceClick { onPlanSelected(plan) }
@@ -463,7 +463,7 @@ private fun PlanSelectionSection(
                         Spacer(Modifier.height(18.dp))
                     }
 
-                    Text(stringResource(plan.titleRes), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(plan.titleRes), color = MayasTheme.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(stringResource(plan.priceRes), color = MayasTheme.GlowGold, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
@@ -490,7 +490,7 @@ private fun ActivePerkRow(title: String, subtitle: String) {
         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MayasTheme.GlowGold, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = MayasTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Text(subtitle, color = MayasTheme.TextSecondary, fontSize = 12.sp)
         }
     }
@@ -518,14 +518,14 @@ private fun ManageOptionTile(
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background((if (isDangerous) Color(0xFFE74C3C) else MayasTheme.Accent).copy(alpha = 0.15f)),
+                .background((if (isDangerous) MayasTheme.Error else MayasTheme.Accent).copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = if (isDangerous) Color(0xFFE74C3C) else MayasTheme.Accent, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = if (isDangerous) MayasTheme.Error else MayasTheme.Accent, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = if (isDangerous) Color(0xFFE74C3C) else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = if (isDangerous) MayasTheme.Error else MayasTheme.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(subtitle, color = MayasTheme.TextSecondary, fontSize = 12.sp)
         }
         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MayasTheme.TextSecondary, modifier = Modifier.size(20.dp))
@@ -643,7 +643,7 @@ fun PremiumFeatureCard(feature: PremiumFeature, index: Int = 0) {
                 .padding(vertical = 5.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(MayasTheme.Surface)
-                .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(20.dp))
+                .border(1.dp, MayasTheme.Outline, RoundedCornerShape(20.dp))
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -658,7 +658,7 @@ fun PremiumFeatureCard(feature: PremiumFeature, index: Int = 0) {
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(feature.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(feature.title, color = MayasTheme.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(2.dp))
                     Text(feature.desc, fontSize = 12.sp, color = MayasTheme.TextSecondary)
                 }
@@ -681,7 +681,7 @@ fun PromoCodeSection(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(MayasTheme.Surface)
-            .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(20.dp))
+            .border(1.dp, MayasTheme.Outline, RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
         Column {
@@ -696,7 +696,7 @@ fun PromoCodeSection(
                     Icon(Icons.Default.ConfirmationNumber, contentDescription = null, tint = MayasTheme.Accent, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.have_promo_code), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(stringResource(R.string.have_promo_code), color = MayasTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
 
             Spacer(Modifier.height(10.dp))
@@ -711,8 +711,8 @@ fun PromoCodeSection(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MayasTheme.GlowGold,
                     unfocusedBorderColor = MayasTheme.TextSecondary.copy(alpha = 0.2f),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = MayasTheme.TextPrimary,
+                    unfocusedTextColor = MayasTheme.TextPrimary,
                 ),
                 trailingIcon = {
                     IconButton(onClick = onRedeem, enabled = promoCode.isNotBlank()) {
@@ -735,20 +735,20 @@ fun PromoCodeSection(
                         .fillMaxWidth()
                         .padding(top = 10.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background((if (isSuccess) Color(0xFF2ECC71) else Color(0xFFE74C3C)).copy(alpha = 0.12f))
+                        .background((if (isSuccess) MayasTheme.Success else MayasTheme.Error).copy(alpha = 0.12f))
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         if (isSuccess) Icons.Default.CheckCircle else Icons.Default.Error,
                         contentDescription = null,
-                        tint = if (isSuccess) Color(0xFF2ECC71) else Color(0xFFE74C3C),
+                        tint = if (isSuccess) MayasTheme.Success else MayasTheme.Error,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         promoStatus,
-                        color = if (isSuccess) Color(0xFF2ECC71) else Color(0xFFE74C3C),
+                        color = if (isSuccess) MayasTheme.Success else MayasTheme.Error,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )

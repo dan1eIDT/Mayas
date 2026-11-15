@@ -280,7 +280,7 @@ fun JoinSuccessAnimation(onAnimationEnd: () -> Unit) {
                 Icon(
                     Icons.Default.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = MayasTheme.OnAccent,
                     modifier = Modifier.size(44.dp),
                 )
             }

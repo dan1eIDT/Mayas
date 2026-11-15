@@ -7,6 +7,27 @@
     <string name="profile_menu_credits">Авторы и благодарности</string>
     <string name="profile_menu_members">Участники</string>
     <string name="profile_menu_write_message">Написать сообщение</string>
+    <string name="profile_menu_add_contact">Добавить в контакты</string>
+    <string name="profile_menu_remove_contact">Удалить из контактов</string>
+    <string name="profile_contact_added">Добавлено в контакты</string>
+    <string name="profile_contact_removed">Удалено из контактов</string>
+    <string name="profile_contact_action_failed">Не удалось изменить список контактов</string>
+    <string name="profile_menu_edit_contact">Редактировать контакт</string>
+    <string name="profile_contact_name_title">Как назвать контакт?</string>
+    <string name="profile_contact_name_message">Это имя будет отображаться только у тебя в Mayas. Настоящее имя и @username пользователя не изменятся.</string>
+    <string name="profile_contact_name_label">Имя контакта</string>
+    <string name="profile_contact_name_required">Укажи, как называть этот контакт</string>
+    <string name="profile_contact_edit_title">Редактирование контакта</string>
+    <string name="profile_contact_first_name">Имя</string>
+    <string name="profile_contact_last_name">Фамилия</string>
+    <string name="profile_contact_note">Личная заметка</string>
+    <string name="profile_contact_personal_photo">Выбрать свою фотографию</string>
+    <string name="profile_contact_suggest_photo">Предложить фотографию</string>
+    <string name="profile_contact_remove_photo">Убрать свою фотографию</string>
+    <string name="profile_contact_save">Сохранить</string>
+    <string name="profile_contact_updated">Контакт обновлён</string>
+    <string name="profile_contact_photo_updated">Личная фотография обновлена</string>
+    <string name="profile_contact_photo_suggested">Предложение фотографии отправлено</string>
     <string name="profile_menu_copy_username">Копировать имя пользователя</string>
     <string name="profile_menu_block">Заблокировать пользователя</string>
     <string name="profile_menu_unblock">Разблокировать пользователя</string>
@@ -65,7 +86,7 @@
     <string name="error_ad_timer_reset_failed">Ошибка сброса таймера рекламы</string>
     <string name="subscribers_section">ПОДПИСЧИКИ</string>
     <string name="about_me_hint">Пара слов о себе — видно всем, кто откроет твой профиль.</string>
-    <string name="phone_number_hint">По номеру тебя смогут найти другие пользователи. Оставь пустым, чтобы не показывать номер.</string>
+    <string name="phone_number_hint">По номеру тебя смогут найти другие пользователи. Добавь его до 1 декабря 2026 года; номер не отображается в открытом профиле.</string>
     <string name="search_by_username">Поиск по @username</string>
     <string name="leave_group">Покинуть группу</string>
     <string name="leave_channel">Покинуть канал</string>
@@ -473,16 +494,17 @@
     <string name="my_channel_tags_hint">Теги каналов, в которых ты состоишь. Выбери один, и он появится рядом с твоим именем.</string>
     <string name="my_channel_tag_put_on">Носить</string>
     <string name="my_channel_tag_take_off">Снять</string>
+    <string name="my_channel_tags_empty">Пока нет доступных тегов. Подпишись на канал, у которого настроен тег.</string>
 
 
-        <string name="shop_new_badge">NEW</string>
-        <string name="ad_not_authorized">Не авторизован</string>
-        <string name="ad_cannot_open_here">Не удалось открыть рекламу в этом окне</string>
-        <string name="shop_balance_line">Баланс: %1$s 🪙</string>
-        <string name="shop_confirm_title">Подтвердить покупку</string>
-        <string name="shop_confirm_message">Купить «%1$s» за %2$s 🪙?</string>
-        <string name="shop_confirm_balance_after">После покупки останется: %1$s 🪙</string>
-        <string name="shop_confirm_buy">Купить</string>
-        <string name="shop_not_enough_coins">Не хватает монет: нужно ещё %1$s 🪙</string>
+    <string name="shop_new_badge">NEW</string>
+    <string name="ad_not_authorized">Не авторизован</string>
+    <string name="ad_cannot_open_here">Не удалось открыть рекламу в этом окне</string>
+    <string name="shop_balance_line">Баланс: %1$s 🪙</string>
+    <string name="shop_confirm_title">Подтвердить покупку</string>
+    <string name="shop_confirm_message">Купить «%1$s» за %2$s 🪙?</string>
+    <string name="shop_confirm_balance_after">После покупки останется: %1$s 🪙</string>
+    <string name="shop_confirm_buy">Купить</string>
+    <string name="shop_not_enough_coins">Не хватает монет: нужно ещё %1$s 🪙</string>
     <string name="notmayas_active_forever">Активна бессрочно</string>
 </resources>

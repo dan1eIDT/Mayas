@@ -52,6 +52,7 @@ import androidx.compose.foundation.border
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 import com.dan1eidtj.data.BubbleCorner
 import com.dan1eidtj.data.ShopConstants
 import com.dan1eidtj.data.ShopRepository
@@ -470,10 +471,11 @@ fun ChatBubble(
     isLastInChain: Boolean = true,
 ) {
     val bubbleColor = if (isMe) MayasTheme.BubbleMine else MayasTheme.BubbleOther
+    val outgoingTextColor = contrastingContentColor(bubbleColor)
     val timeColor = MayasTheme.TextSecondary
     val statusColor = when {
         isSending -> timeColor
-        isRead -> MayasTheme.GlowSky
+        isRead -> MayasTheme.Accent
         else -> timeColor
     }
 
@@ -684,7 +686,7 @@ fun ChatBubble(
                                 modifier = Modifier
                                     .width(3.dp)
                                     .height(32.dp)
-                                    .background(if (isMe) Color.White else MayasTheme.GlowPurple)
+                                    .background(if (isMe) outgoingTextColor else MayasTheme.Accent)
                             )
 
                             Spacer(Modifier.width(8.dp))
@@ -694,14 +696,14 @@ fun ChatBubble(
                                     text = replyToName,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isMe) Color.White else MayasTheme.GlowPurple,
+                                    color = if (isMe) outgoingTextColor else MayasTheme.Accent,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = replyToText,
                                     fontSize = 12.sp,
-                                    color = if (isMe) Color.White.copy(alpha = 0.7f) else MayasTheme.TextSecondary,
+                                    color = if (isMe) outgoingTextColor.copy(alpha = 0.7f) else MayasTheme.TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -733,7 +735,7 @@ fun ChatBubble(
                             MessageStyle.MATRIX -> MayasTheme.GlowLime
                             MessageStyle.GOLD -> Color(0xFF5D4037)
                             MessageStyle.FOREST, MessageStyle.SUNSET, MessageStyle.MIDNIGHT -> Color.White
-                            null -> if (isMe) Color.White else MayasTheme.TextPrimary
+                            null -> if (isMe) outgoingTextColor else MayasTheme.TextPrimary
 
 
 

@@ -142,7 +142,9 @@
     <string name="mesh_transport_button">Toggle Mesh transport</string>
     <string name="mesh_transport_status">Mesh · default styling</string>
     <string name="mesh_transport_disabled">Standard Mayas sending enabled</string>
-    <string name="mesh_transport_warning">Mesh messages go directly to the connected device without effects or custom styling. There is no end-to-end encryption, and device identity is not cryptographically verified.</string>
+    <string name="mesh_transport_manual_enabled">Manual Mesh transport enabled</string>
+    <string name="mesh_transport_manual_disabled">Standard Mayas transport enabled</string>
+    <string name="mesh_transport_warning">Mesh messages go directly to the connected device without effects or custom styling. Message content does not yet have a separate end-to-end encryption layer; device identity is checked using its Firebase-registered signature.</string>
     <string name="mesh_transport_text_only">Mesh supports plain text only; scheduling, media and effects are unavailable.</string>
     <string name="mesh_transport_unavailable">The recipient is no longer connected to Mesh. The message was not sent.</string>
     <string name="message_transport_mesh">Mesh</string>

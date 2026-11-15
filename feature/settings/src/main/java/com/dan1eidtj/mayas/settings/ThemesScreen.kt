@@ -306,7 +306,7 @@ private fun ThemePreviewCard(
                     Icon(
                         Icons.Default.Check,
                         contentDescription = stringResource(R.string.theme_selected),
-                        tint = Color.White,
+                        tint = MayasTheme.OnAccent,
                         modifier = Modifier.size(14.dp)
                     )
                 }

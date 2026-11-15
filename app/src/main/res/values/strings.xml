@@ -24,4 +24,9 @@
     <string name="notification_reply_failed">Не удалось отправить ответ. Откройте чат и попробуйте снова.</string>
     <string name="notification_mark_read_requires_login">Войдите в Mayas, чтобы отметить чат прочитанным.</string>
     <string name="notification_mark_read_failed">Не удалось отметить чат прочитанным. Откройте чат в Mayas и повторите попытку.</string>
+    <string name="phone_required_title">Добавь номер телефона</string>
+    <string name="phone_required_reminder_desc">Привяжи номер к аккаунту Mayas до 1 декабря 2026 года. После этой даты доступ к приложению будет ограничен, пока номер не будет добавлен.</string>
+    <string name="phone_required_blocked_desc">С 1 декабря 2026 года для использования Mayas необходимо привязать номер телефона. Добавь номер в своём профиле, чтобы продолжить пользоваться приложением.</string>
+    <string name="phone_required_add_action">Добавить номер</string>
+    <string name="phone_required_later_action">Позже</string>
 </resources>

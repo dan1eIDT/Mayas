@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.dan1eidtj.mayas.core_ui.ui.theme.MayasTypography
@@ -29,6 +30,7 @@ object MayasTheme {
     val Background: Color @Composable @ReadOnlyComposable get() = colors.background
     val Surface: Color @Composable @ReadOnlyComposable get() = colors.surface
     val SurfaceVariant: Color @Composable @ReadOnlyComposable get() = colors.surfaceVariant
+    val ElevatedSurface: Color @Composable @ReadOnlyComposable get() = colors.elevatedSurface
     val TextPrimary: Color @Composable @ReadOnlyComposable get() = colors.textPrimary
     val TextSecondary: Color @Composable @ReadOnlyComposable get() = colors.textSecondary
     val BubbleMine: Color @Composable @ReadOnlyComposable get() = colors.bubbleMine
@@ -50,11 +52,15 @@ object MayasTheme {
 
 
 
-    val Accent2 = Color(0xFF9B6DFF)
-    val ErrorRed = Color(0xFFAF3A3A)
-    val RedAccent = Color(0xFF6500FF)
-    val TextGrey = Color(0xFF9898A0)
+    // Compatibility aliases for older screens. Keep them palette-backed so legacy
+    // components follow the currently selected Mayas theme as well.
+    val Accent2: Color @Composable @ReadOnlyComposable get() = colors.accentLight
+    val ErrorRed: Color @Composable @ReadOnlyComposable get() = colors.error
+    val RedAccent: Color @Composable @ReadOnlyComposable get() = colors.accent
+    val TextGrey: Color @Composable @ReadOnlyComposable get() = colors.textSecondary
 
+    // Glow* colors are a separate cosmetic palette for user-selected avatar glows, frames and styles.
+    // Use Accent/AccentLight for app controls and navigation so they follow the selected Mayas theme.
     val GlowBlack = Color(0xFF151515)
     val GlowPurple = Color(0xFF9559FF)
     val GlowPink = Color(0xFFFF4D8D)
@@ -92,8 +98,12 @@ object MayasTheme {
     val HolidayNewYear = Color(0xFF00B1FF)
     val HolidayLove = Color(0xFFFF4081)
 
-    val Error = Color(0xFFAF3A3A)
-    val Success = Color(0xFF54FF36)
+    val Error: Color @Composable @ReadOnlyComposable get() = colors.error
+    val Success: Color @Composable @ReadOnlyComposable get() = colors.success
+    val Online: Color @Composable @ReadOnlyComposable get() = colors.online
+    val OnAccent: Color @Composable @ReadOnlyComposable get() = contrastingContentColor(colors.accent)
+    val OnError: Color @Composable @ReadOnlyComposable get() = contrastingContentColor(colors.error)
+    val OnSuccess: Color @Composable @ReadOnlyComposable get() = contrastingContentColor(colors.success)
 
     val FrameGold: List<Color> = listOf(GlowGold, Color(0xFFFFE082), GlowGold)
     val FrameNeon: List<Color> = listOf(Color(0xFF0063FF), Color(0xFFFF00FF), Color(0xFF0063FF))
@@ -144,31 +154,19 @@ object MayasTheme {
     val ScreenPadding = 16.dp
 
 
-    val DarkColors = darkColorScheme(
-        primary = Accent2,
-        secondary = Accent2,
-        background = Color(0xFF0A0A0C),
-        surface = Color(0xFF14141A),
-        onPrimary = Color.White,
-        onBackground = Color(0xFFF1F1F3),
-        onSurface = Color(0xFFF1F1F3),
-        surfaceVariant = Color(0xFF1E1E26),
-        onSurfaceVariant = Color(0xFF9898A0),
-        outline = Color.White.copy(alpha = 0.12f)
-    )
+    // Legacy Material3 presets now use the same conversion as the active app theme.
+    // This prevents callers of these compatibility properties from receiving a second,
+    // hard-coded purple color scheme.
+    val DarkColors: ColorScheme
+        @Composable
+        @ReadOnlyComposable
+        get() = mayasToMaterialColorScheme(DarkMayasColorScheme)
 
-    val LightColors = lightColorScheme(
-        primary = Accent2,
-        secondary = Accent2,
-        background = Color(0xFFF2F2F7),
-        surface = Color.White,
-        onPrimary = Color.White,
-        onBackground = Color(0xFF1C1C1E),
-        onSurface = Color(0xFF1C1C1E),
-        surfaceVariant = Color(0xFFE5E5EA),
-        onSurfaceVariant = Color(0xFF8E8E93),
-        outline = Color.Black.copy(alpha = 0.08f)
-    )
+    val LightColors: ColorScheme
+        @Composable
+        @ReadOnlyComposable
+        get() = mayasToMaterialColorScheme(LightMayasColorScheme)
+
 }
 
 
@@ -205,24 +203,62 @@ fun nickBrush(key: String?): Brush? =
  * этому такие компоненты автоматически следуют выбранной теме Mayas
  * (включая кастомные темы), а не системной тёмной/светлой теме Android.
  */
+/** Selects whichever of black or white gives stronger contrast on a solid background. */
+fun contrastingContentColor(background: Color): Color {
+    val luminance = background.luminance()
+    val whiteContrast = 1.05f / (luminance + 0.05f)
+    val blackContrast = (luminance + 0.05f) / 0.05f
+    return if (blackContrast >= whiteContrast) Color.Black else Color.White
+}
+
 private fun mayasToMaterialColorScheme(scheme: MayasColorScheme): ColorScheme {
     val isDark = scheme.background.luminance() < 0.5f
     val base = if (isDark) darkColorScheme() else lightColorScheme()
+    fun surfaceTone(from: Color, to: Color, fraction: Float): Color =
+        androidx.compose.ui.graphics.lerp(from, to, fraction)
+    val surfaceContainerLowest = if (isDark) surfaceTone(scheme.surface, Color.Black, 0.22f) else scheme.surface
+    val surfaceContainerLow = if (isDark) surfaceTone(scheme.surface, scheme.surfaceVariant, 0.22f) else surfaceTone(scheme.surface, scheme.surfaceVariant, 0.18f)
+    val surfaceContainer = if (isDark) surfaceTone(scheme.surface, scheme.surfaceVariant, 0.48f) else surfaceTone(scheme.surface, scheme.surfaceVariant, 0.42f)
+    val surfaceContainerHigh = if (isDark) surfaceTone(scheme.surface, scheme.surfaceVariant, 0.72f) else surfaceTone(scheme.surface, scheme.surfaceVariant, 0.68f)
+    val surfaceContainerHighest = if (isDark) scheme.surfaceVariant else surfaceTone(scheme.surface, scheme.surfaceVariant, 0.92f)
 
     return base.copy(
         primary = scheme.accent,
-        onPrimary = Color.White,
+        onPrimary = contrastingContentColor(scheme.accent),
+        primaryContainer = scheme.accent.copy(alpha = 0.18f).compositeOver(scheme.surfaceVariant),
+        onPrimaryContainer = scheme.textPrimary,
         secondary = scheme.accentLight,
-        onSecondary = Color.White,
+        onSecondary = contrastingContentColor(scheme.accentLight),
+        secondaryContainer = scheme.accentLight.copy(alpha = 0.16f).compositeOver(scheme.surfaceVariant),
+        onSecondaryContainer = scheme.textPrimary,
+        tertiary = scheme.accentLight,
+        onTertiary = contrastingContentColor(scheme.accentLight),
+        tertiaryContainer = scheme.accentLight.copy(alpha = 0.14f).compositeOver(scheme.surfaceVariant),
+        onTertiaryContainer = scheme.textPrimary,
+        inversePrimary = scheme.accentLight,
         background = scheme.background,
         onBackground = scheme.textPrimary,
         surface = scheme.surface,
         onSurface = scheme.textPrimary,
         surfaceVariant = scheme.surfaceVariant,
         onSurfaceVariant = scheme.textSecondary,
+        inverseSurface = scheme.textPrimary,
+        inverseOnSurface = scheme.background,
+        surfaceTint = scheme.accent,
+        surfaceDim = if (isDark) surfaceTone(scheme.surface, Color.Black, 0.14f) else surfaceTone(scheme.surface, Color.Black, 0.10f),
+        surfaceBright = if (isDark) surfaceTone(scheme.surfaceVariant, Color.White, 0.12f) else scheme.surface,
+        surfaceContainerLowest = surfaceContainerLowest,
+        surfaceContainerLow = surfaceContainerLow,
+        surfaceContainer = surfaceContainer,
+        surfaceContainerHigh = surfaceContainerHigh,
+        surfaceContainerHighest = surfaceContainerHighest,
         outline = scheme.outline,
+        outlineVariant = scheme.divider,
         error = scheme.error,
-        onError = Color.White,
+        onError = contrastingContentColor(scheme.error),
+        errorContainer = scheme.error.copy(alpha = 0.16f).compositeOver(scheme.surfaceVariant),
+        onErrorContainer = scheme.error,
+        scrim = Color.Black.copy(alpha = 0.32f),
     )
 }
 

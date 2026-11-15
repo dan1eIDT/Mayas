@@ -90,6 +90,7 @@ import com.dan1eidtj.data.NotMayasStatus
 import com.dan1eidtj.data.ShopBanner
 import com.dan1eidtj.data.ShopBannerRepository
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 import com.dan1eidtj.mayas.core.ui.theme.NicknameStyles
 import com.dan1eidtj.mayas.core.ui.theme.nickStyle
 import com.dan1eidtj.mayas.core_ui.ui.components.ChatBubble
@@ -377,7 +378,7 @@ fun ColorPicker(
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSelected) {
-                        Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Check, null, tint = contrastingContentColor(color), modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -454,8 +455,9 @@ fun PremiumSectionCollapsible(
     )
 
     val headerGradient = if (isPremium) PremiumGradient else Brush.linearGradient(
-        listOf(Color(0xFF616161), Color(0xFF424242))
+        listOf(MayasTheme.SurfaceVariant, MayasTheme.Surface)
     )
+    val headerContentColor = if (isPremium) Color.White else MayasTheme.TextPrimary
 
     Column(modifier = Modifier.fillMaxWidth()) {
 
@@ -467,6 +469,7 @@ fun PremiumSectionCollapsible(
                     else RoundedCornerShape(16.dp)
                 )
                 .background(brush = headerGradient)
+                .background(if (isPremium) Color.Black.copy(alpha = 0.42f) else Color.Transparent)
                 .clickable { expanded = !expanded }
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
@@ -479,21 +482,21 @@ fun PremiumSectionCollapsible(
                     Icon(
                         Icons.Default.AutoAwesome,
                         null,
-                        tint = Color.White,
+                        tint = headerContentColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
                             "MAYAS+",
-                            color = Color.White,
+                            color = headerContentColor,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             letterSpacing = 1.sp
                         )
                         Text(
                             if (isPremium) stringResource(R.string.active_checkmark) else stringResource(R.string.appearance_and_style),
-                            color = Color.White.copy(alpha = 0.75f),
+                            color = headerContentColor.copy(alpha = 0.75f),
                             fontSize = 10.sp
                         )
                     }
@@ -501,7 +504,7 @@ fun PremiumSectionCollapsible(
                 Icon(
                     Icons.Default.KeyboardArrowDown,
                     null,
-                    tint = Color.White,
+                    tint = headerContentColor,
                     modifier = Modifier
                         .size(22.dp)
                         .rotate(chevronAngle)
@@ -530,6 +533,7 @@ fun PremiumSectionCollapsible(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(brush = PremiumGradient)
+                            .background(Color.Black.copy(alpha = 0.42f))
                             .clickable { onNavigateToPremium() }
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -860,6 +864,7 @@ fun EarnAndShopSection(
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MayasTheme.Accent,
+                    contentColor = MayasTheme.OnAccent,
                     disabledContainerColor = MayasTheme.TextSecondary.copy(0.2f)
                 ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
@@ -868,7 +873,7 @@ fun EarnAndShopSection(
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
-                        color = MayasTheme.TextPrimary
+                        color = MayasTheme.OnAccent
                     )
                 } else {
                     Text(stringResource(R.string.watch), fontSize = 13.sp)
@@ -906,7 +911,7 @@ private fun NewBadge(modifier: Modifier = Modifier) {
     ) {
         Text(
             stringResource(R.string.shop_new_badge),
-            color = Color.White,
+            color = MayasTheme.OnAccent,
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.05.em,
@@ -980,8 +985,7 @@ private fun ShopCategoryTabs(
             )
             val contentColor = when {
                 !isSelected -> MayasTheme.TextSecondary
-                isFire -> Color.Black
-                else -> Color.White
+                else -> contrastingContentColor(activeColor)
             }
             Surface(
                 onClick = { onSelect(category) },
@@ -1042,7 +1046,7 @@ private fun ShopPreviewActions(
         isOwned -> Button(
             onClick = onApply,
             shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent),
+            colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Text(stringResource(R.string.apply), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -2668,6 +2672,10 @@ private fun ProfileMenuItems(
     username: String,
     isBlocked: Boolean,
     isBlockActionLoading: Boolean,
+    isSavedContact: Boolean,
+    isContactActionLoading: Boolean,
+    onContactClick: () -> Unit,
+    onEditContactClick: () -> Unit,
     onDismiss: () -> Unit,
     onSettingsClick: () -> Unit,
     onCustomizationClick: () -> Unit,
@@ -2700,6 +2708,32 @@ private fun ProfileMenuItems(
             onClick = { onDismiss(); onMembersClick() }
         )
     } else {
+        if (isSavedContact) {
+            DropdownMenuItem(
+                enabled = !isContactActionLoading,
+                text = { Text(stringResource(R.string.profile_menu_edit_contact)) },
+                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                onClick = { onDismiss(); onEditContactClick() }
+            )
+        }
+        DropdownMenuItem(
+            enabled = !isContactActionLoading,
+            text = {
+                Text(
+                    stringResource(
+                        if (isSavedContact) R.string.profile_menu_remove_contact
+                        else R.string.profile_menu_add_contact
+                    )
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    if (isSavedContact) Icons.Default.PersonRemove else Icons.Default.PersonAdd,
+                    contentDescription = null
+                )
+            },
+            onClick = { onDismiss(); onContactClick() }
+        )
         DropdownMenuItem(
             text = { Text(stringResource(R.string.profile_menu_write_message)) },
             leadingIcon = { Icon(Icons.AutoMirrored.Filled.Chat, null) },
@@ -2772,6 +2806,10 @@ fun ProfileTopBar(
     isBlocked: Boolean = false,
     isBlockActionLoading: Boolean = false,
     onBlockClick: () -> Unit = {},
+    isSavedContact: Boolean = false,
+    isContactActionLoading: Boolean = false,
+    onContactClick: () -> Unit = {},
+    onEditContactClick: () -> Unit = {},
     floatingProgress: (() -> Float)? = null,
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -2858,6 +2896,10 @@ fun ProfileTopBar(
                         username = username,
                         isBlocked = isBlocked,
                         isBlockActionLoading = isBlockActionLoading,
+                        isSavedContact = isSavedContact,
+                        isContactActionLoading = isContactActionLoading,
+                        onContactClick = onContactClick,
+                        onEditContactClick = onEditContactClick,
                         onDismiss = { showMoreMenu = false },
                         onSettingsClick = onSettingsClick,
                         onCustomizationClick = onCustomizationClick,
@@ -2930,6 +2972,10 @@ fun ProfileTopBar(
                         username = username,
                         isBlocked = isBlocked,
                         isBlockActionLoading = isBlockActionLoading,
+                        isSavedContact = isSavedContact,
+                        isContactActionLoading = isContactActionLoading,
+                        onContactClick = onContactClick,
+                        onEditContactClick = onEditContactClick,
                         onDismiss = { showMoreMenu = false },
                         onSettingsClick = onSettingsClick,
                         onCustomizationClick = onCustomizationClick,
@@ -2970,11 +3016,11 @@ fun ProfileActionsRow(
             enabled = !isLoading,
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent)
+            colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
         ) {
-            Icon(Icons.AutoMirrored.Filled.Chat, null, modifier = Modifier.size(18.dp), tint = Color.White)
+            Icon(Icons.AutoMirrored.Filled.Chat, null, modifier = Modifier.size(18.dp), tint = MayasTheme.OnAccent)
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(com.dan1eidtj.chats.R.string.write_message), color = Color.White, fontWeight = FontWeight.Medium)
+            Text(stringResource(com.dan1eidtj.chats.R.string.write_message), color = MayasTheme.OnAccent, fontWeight = FontWeight.Medium)
         }
         Button(
             onClick = onBlockClick,
@@ -3110,11 +3156,11 @@ fun ProfilePinnedList(messages: List<Message>, onMessageClick: (Message) -> Unit
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PushPin, null, modifier = Modifier.size(16.dp), tint = MayasTheme.GlowBlue)
+                Icon(Icons.Default.PushPin, null, modifier = Modifier.size(16.dp), tint = MayasTheme.Accent)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     if (msg.senderName.isNotBlank()) {
-                        Text(msg.senderName, color = MayasTheme.GlowBlue, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(msg.senderName, color = MayasTheme.Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                     Text(
                         msg.text ?: if (msg.mediaUrl != null) stringResource(com.dan1eidtj.chat.R.string.photo_message) else stringResource(com.dan1eidtj.chats.R.string.message_generic),

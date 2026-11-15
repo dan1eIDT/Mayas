@@ -79,7 +79,8 @@ data class MeshUiState(
     val sentCount: Int = 0,
     val receivedCount: Int = 0,
     val relayedCount: Int = 0,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val backgroundServiceActive: Boolean = false
 ) {
     val isActive: Boolean get() = status == MeshStatus.ACTIVE
     val averagePingMs: Long? get() = peers.mapNotNull { it.pingMs }.takeIf { it.isNotEmpty() }?.average()?.toLong()

@@ -7,6 +7,27 @@
     <string name="profile_menu_credits">Credits</string>
     <string name="profile_menu_members">Members</string>
     <string name="profile_menu_write_message">Send message</string>
+    <string name="profile_menu_add_contact">Add to contacts</string>
+    <string name="profile_menu_remove_contact">Remove from contacts</string>
+    <string name="profile_contact_added">Added to contacts</string>
+    <string name="profile_contact_removed">Removed from contacts</string>
+    <string name="profile_contact_action_failed">Could not update your contacts</string>
+    <string name="profile_menu_edit_contact">Edit contact</string>
+    <string name="profile_contact_name_title">What should this contact be called?</string>
+    <string name="profile_contact_name_message">This name is visible only to you in Mayas. The user’s actual name and @username will not change.</string>
+    <string name="profile_contact_name_label">Contact name</string>
+    <string name="profile_contact_name_required">Enter a name for this contact</string>
+    <string name="profile_contact_edit_title">Edit contact</string>
+    <string name="profile_contact_first_name">First name</string>
+    <string name="profile_contact_last_name">Last name</string>
+    <string name="profile_contact_note">Personal note</string>
+    <string name="profile_contact_personal_photo">Choose personal photo</string>
+    <string name="profile_contact_suggest_photo">Suggest a photo</string>
+    <string name="profile_contact_remove_photo">Remove personal photo</string>
+    <string name="profile_contact_save">Save</string>
+    <string name="profile_contact_updated">Contact updated</string>
+    <string name="profile_contact_photo_updated">Personal photo updated</string>
+    <string name="profile_contact_photo_suggested">Photo suggestion sent</string>
     <string name="profile_menu_copy_username">Copy username</string>
     <string name="profile_menu_block">Block user</string>
     <string name="profile_menu_unblock">Unblock user</string>
@@ -65,7 +86,7 @@
     <string name="error_ad_timer_reset_failed">Failed to reset the ad timer</string>
     <string name="subscribers_section">SUBSCRIBERS</string>
     <string name="about_me_hint">A few words about yourself — visible to anyone who opens your profile.</string>
-    <string name="phone_number_hint">Other users can find you by this number. Leave it blank to keep it hidden.</string>
+    <string name="phone_number_hint">Other users can find you by this number. Add it before December 1, 2026; it is not shown on your public profile.</string>
     <string name="search_by_username">Search by @username</string>
     <string name="leave_group">Leave group</string>
     <string name="leave_channel">Leave channel</string>
@@ -469,6 +490,7 @@
     <string name="my_channel_tags_hint">Tags from the channels you are in. Pick one and it will show next to your name.</string>
     <string name="my_channel_tag_put_on">Wear</string>
     <string name="my_channel_tag_take_off">Remove</string>
+    <string name="my_channel_tags_empty">No available tags yet. Join a channel that has a configured tag.</string>
 
     <string name="shop_new_badge">NEW</string>
     <string name="ad_not_authorized">Not signed in</string>

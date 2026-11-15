@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -137,7 +139,9 @@ fun VoiceMessageItem(
             Text(
                 text = if (isPlaying) "$formattedPosition / $formattedDuration" else formattedDuration,
                 fontSize = 11.sp,
-                color = if (isMe) Color.White.copy(0.7f) else Color.Gray
+                color = if (isMe) {
+                    contrastingContentColor(MayasTheme.BubbleMine).copy(alpha = 0.7f)
+                } else MayasTheme.TextSecondary
             )
         }
     }

@@ -220,10 +220,10 @@ fun AccountSwitcherHost(state: AccountSwitcherState) {
                 Button(
                     onClick = { state.confirmPassword(targetMissingText) },
                     enabled = state.password.isNotBlank() && !state.isLoading,
-                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent)
+                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
                 ) {
                     if (state.isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White)
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MayasTheme.OnAccent)
                     } else {
                         Text(stringResource(R.string.chatlist_acc_sign_in))
                     }
@@ -281,7 +281,7 @@ fun AccountSwitcherHost(state: AccountSwitcherState) {
                                     Icon(Icons.Default.Check, null, tint = MayasTheme.Accent)
                                 } else {
                                     IconButton(onClick = { state.removeSession(session.uid) }) {
-                                        Icon(Icons.Default.Delete, null, tint = Color.Red.copy(alpha = 0.6f))
+                                        Icon(Icons.Default.Delete, null, tint = MayasTheme.Error.copy(alpha = 0.6f))
                                     }
                                 }
                             },

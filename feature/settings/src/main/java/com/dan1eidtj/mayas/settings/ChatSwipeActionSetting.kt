@@ -157,14 +157,14 @@ private fun SwipePreview(action: ChatSwipeAction, modifier: Modifier = Modifier)
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(revealWidth)
-                .background(Color(0xFFE4E4E4)),
+                .background(MayasTheme.SurfaceVariant),
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(targetState = action, label = "swipePreviewIcon") { shown ->
                 Icon(
                     imageVector = shown.icon(),
                     contentDescription = null,
-                    tint = Color(0xFF1C1C1E),
+                    tint = MayasTheme.TextPrimary,
                     modifier = Modifier.size(26.dp)
                 )
             }

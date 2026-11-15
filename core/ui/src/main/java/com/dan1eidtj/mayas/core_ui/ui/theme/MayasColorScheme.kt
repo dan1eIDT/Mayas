@@ -87,7 +87,7 @@ val DarkMayasColorScheme = MayasColorScheme(
 
     divider = Color(0xFF25252E),
     outline = Color.White.copy(alpha = 0.12f),
-    linkColor = Color(0xFFC5B4E3),
+    linkColor = Color(0xFF6D37FF),
 
     accent = Color(0xFF6D37FF),
     accentLight = Color(0xFF9B6DFF),
@@ -128,15 +128,15 @@ val LightMayasColorScheme = MayasColorScheme(
 
     divider = Color(0xFFD1D1D6),
     outline = Color.Black.copy(alpha = 0.08f),
-    linkColor = Color(0xFF007AFF),
+    linkColor = Color(0xFF6D37FF),
 
     accent = Color(0xFF6D37FF),
     accentLight = Color(0xFF9B6DFF),
     iconPrimary = Color.Black,
 
     error = Color(0xFFAF3A3A),
-    success = Color(0xFF54FF36),
-    online = Color(0xFF8B5CF6),
+    success = Color(0xFF278A4A),
+    online = Color(0xFF278A4A),
 
     creditsBackground = Color(0xFFF5F5F7),
     creditsText = Color(0xFF111111),
@@ -157,12 +157,10 @@ val LightMayasColorScheme = MayasColorScheme(
 
 val LocalMayasColorScheme = staticCompositionLocalOf { DarkMayasColorScheme }
 
-private fun MayasColorScheme.matchesStandard(other: MayasColorScheme): Boolean =
-    background == other.background &&
-        surface == other.surface &&
-        accent == other.accent &&
-        bubbleMine == other.bubbleMine &&
-        bubbleOther == other.bubbleOther
-
+/**
+ * A scheme is considered a built-in preset only when every color matches.
+ * Comparing just background/accent used to silently discard user edits to
+ * text, links, statuses and gradients when "follow system" was enabled.
+ */
 fun MayasColorScheme.isStandardScheme(): Boolean =
-    matchesStandard(DarkMayasColorScheme) || matchesStandard(LightMayasColorScheme)
+    this == DarkMayasColorScheme || this == LightMayasColorScheme

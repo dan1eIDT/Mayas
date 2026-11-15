@@ -98,10 +98,10 @@ fun StoryAvatarRing(
     modifier: Modifier = Modifier
 ) {
     val custom = parseRingColor(owner.ringColor)
-    val gradient = Brush.sweepGradient(listOf(MayasTheme.GlowPurple, MayasTheme.GlowPink, MayasTheme.GlowPurple))
+    val gradient = Brush.sweepGradient(listOf(MayasTheme.Accent, MayasTheme.AccentLight, MayasTheme.Accent))
     val brush: Brush = when {
         !hasStory -> SolidColor(Color.Transparent)
-        !hasUnseen -> SolidColor(Color.Gray.copy(alpha = 0.55f))
+        !hasUnseen -> SolidColor(MayasTheme.TextSecondary.copy(alpha = 0.55f))
         custom != null -> SolidColor(custom)
         else -> gradient
     }
@@ -174,7 +174,7 @@ fun StoriesRow(
                                 .clickable { onAdd() },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Add, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Add, null, tint = MayasTheme.OnAccent, modifier = Modifier.size(14.dp))
                         }
                     }
                     Text(
@@ -254,7 +254,7 @@ fun CompactStoriesBar(
                             .clickable(onClick = onAdd),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                        Icon(Icons.Default.Add, contentDescription = null, tint = MayasTheme.OnAccent, modifier = Modifier.size(10.dp))
                     }
                 }
             }
@@ -289,7 +289,7 @@ fun StoryRingColorPicker(current: String?, onPick: (String?) -> Unit, modifier: 
             modifier = Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .background(Brush.sweepGradient(listOf(MayasTheme.GlowPurple, MayasTheme.GlowPink, MayasTheme.GlowPurple)))
+                .background(Brush.sweepGradient(listOf(MayasTheme.Accent, MayasTheme.AccentLight, MayasTheme.Accent)))
                 .border(if (current == null) 2.dp else 0.dp, MayasTheme.TextPrimary, CircleShape)
                 .clickable { onPick(null) },
             contentAlignment = Alignment.Center

@@ -116,6 +116,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.dan1eidtj.chat.R
+import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
 import java.io.File
 import java.util.Locale
 import kotlin.math.max
@@ -125,7 +126,6 @@ import kotlin.math.roundToInt
 private const val MAX_CIRCLE_DURATION_MS = 60_000L
 private const val MIN_CIRCLE_DURATION_MS = 1_000L
 
-private val RecordRed = Color(0xFFFF3B30)
 private val ControlGlass = Color(0x33FFFFFF)
 
 private enum class CirclePhase { READY, RECORDING, PAUSED, PREVIEW }
@@ -457,8 +457,8 @@ fun VideoCircleRecorderDialog(
                                 if (torchOn) R.string.circle_flash_off else R.string.circle_flash_on
                             ),
                             onClick = { torchOn = !torchOn },
-                            container = if (torchOn) Color(0xFFFFC107) else ControlGlass,
-                            tint = if (torchOn) Color.Black else Color.White,
+                            container = if (torchOn) MayasTheme.Accent else ControlGlass,
+                            tint = if (torchOn) MayasTheme.OnAccent else Color.White,
                             size = 44.dp
                         )
                     } else {
@@ -477,6 +477,8 @@ fun VideoCircleRecorderDialog(
                         animationSpec = tween(250),
                         label = "circleProgress"
                     )
+                    // Read the theme color in the composable scope, then capture it in DrawScope.
+                    val progressErrorColor = MayasTheme.Error
 
                     Canvas(modifier = Modifier.size(circleSize + 16.dp)) {
                         val stroke = 4.dp.toPx()
@@ -492,7 +494,7 @@ fun VideoCircleRecorderDialog(
                         )
                         if (progress > 0f) {
                             drawArc(
-                                color = RecordRed,
+                                color = progressErrorColor,
                                 startAngle = -90f,
                                 sweepAngle = 360f * progress,
                                 useCenter = false,
@@ -600,7 +602,7 @@ fun VideoCircleRecorderDialog(
                                         icon = Icons.Filled.Stop,
                                         contentDescription = stringResource(R.string.circle_stop),
                                         onClick = { finishRecording() },
-                                        container = RecordRed,
+                                        container = MayasTheme.Error,
                                         size = 72.dp,
                                         iconSize = 34.dp
                                     )
@@ -635,8 +637,9 @@ fun VideoCircleRecorderDialog(
                                         icon = Icons.AutoMirrored.Filled.Send,
                                         contentDescription = stringResource(R.string.circle_send),
                                         onClick = { sendRecording() },
-                                        container = Color(0xFF2AABEE),
+                                        container = MayasTheme.Accent,
                                         size = 72.dp,
+                                        tint = MayasTheme.OnAccent,
                                         iconSize = 30.dp
                                     )
                                     RecorderIconButton(
@@ -673,7 +676,7 @@ fun VideoCircleRecorderDialog(
                     }
                     onDismiss()
                 }) {
-                    Text(stringResource(R.string.circle_discard_confirm), color = RecordRed)
+                    Text(stringResource(R.string.circle_discard_confirm), color = MayasTheme.Error)
                 }
             },
             dismissButton = {
@@ -744,7 +747,7 @@ private fun RecordButton(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
-                .background(if (enabled) RecordRed else RecordRed.copy(alpha = 0.4f))
+                .background(if (enabled) MayasTheme.Error else MayasTheme.Error.copy(alpha = 0.4f))
         )
     }
 }
@@ -776,7 +779,7 @@ private fun TimerChip(
                 modifier = Modifier
                     .size(9.dp)
                     .clip(CircleShape)
-                    .background(RecordRed.copy(alpha = if (recording) dotAlpha else 1f))
+                    .background(MayasTheme.Error.copy(alpha = if (recording) dotAlpha else 1f))
             )
             Spacer(Modifier.width(8.dp))
             Text(text = text, color = Color.White, fontSize = 15.sp)

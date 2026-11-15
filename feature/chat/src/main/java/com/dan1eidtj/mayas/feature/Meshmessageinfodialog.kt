@@ -73,7 +73,7 @@ internal fun MeshMessageInfoDialog(
                 MeshInfoLine(
                     stringResource(R.string.mesh_info_identity),
                     stringResource(if (message.identityVerified) R.string.mesh_info_identity_ok else R.string.mesh_info_identity_no),
-                    if (message.identityVerified) MayasTheme.GlowGreen else MayasTheme.ErrorRed
+                    if (message.identityVerified) MayasTheme.Success else MayasTheme.ErrorRed
                 )
                 if (message.outgoing) {
                     val statusRes = when {
@@ -86,7 +86,7 @@ internal fun MeshMessageInfoDialog(
                         stringResource(statusRes),
                         when {
                             message.deliveryFailed -> MayasTheme.ErrorRed
-                            message.delivered -> MayasTheme.GlowGreen
+                            message.delivered -> MayasTheme.Success
                             else -> MayasTheme.TextPrimary
                         }
                     )
@@ -106,7 +106,7 @@ internal fun MeshMessageInfoDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.mesh_info_close), color = MayasTheme.GlowPurple)
+                Text(stringResource(R.string.mesh_info_close), color = MayasTheme.Accent)
             }
         }
     )

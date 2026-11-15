@@ -77,7 +77,7 @@ private fun CustomizationCategoryTabs(
             ) {
                 Text(
                     stringResource(category.labelRes),
-                    color = if (isSelected) Color.White else MayasTheme.TextSecondary,
+                    color = if (isSelected) MayasTheme.OnAccent else MayasTheme.TextSecondary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)

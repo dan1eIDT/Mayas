@@ -149,8 +149,8 @@ internal class MeshPrefs(context: Context) {
                 val dstUid = item.optString("dstUid")
                 val dstMeshId = item.optString("dstMeshId")
                 val packetJson = item.optString("packetJson")
-                if (id.isBlank() || id.length > 80 || dstUid.isBlank() || dstUid.length > 128 ||
-                    dstMeshId.length != 8 || !dstMeshId.all { it in '0'..'9' || it in 'a'..'f' } ||
+                if (!MeshProtocol.isValidMessageId(id) || !MeshProtocol.isValidAccountUid(dstUid) ||
+                    !MeshProtocol.isValidMeshId(dstMeshId) ||
                     packetJson.isBlank() || packetJson.length > 8192
                 ) continue
                 val packet = runCatching { JSONObject(packetJson) }.getOrNull() ?: continue

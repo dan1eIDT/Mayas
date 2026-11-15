@@ -38,13 +38,13 @@ fun EmailVerificationRequiredDialog(
             Box(
                 modifier = Modifier
                     .size(56.dp)
-                    .background(MayasTheme.RedAccent.copy(alpha = 0.15f), CircleShape),
+                    .background(MayasTheme.Accent.copy(alpha = 0.15f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.MarkEmailUnread,
                     contentDescription = null,
-                    tint = MayasTheme.RedAccent
+                    tint = MayasTheme.Accent
                 )
             }
         },
@@ -53,7 +53,7 @@ fun EmailVerificationRequiredDialog(
         confirmButton = {
             TextButton(
                 onClick = onVerifyClick,
-                colors = ButtonDefaults.textButtonColors(contentColor = MayasTheme.RedAccent)
+                colors = ButtonDefaults.textButtonColors(contentColor = MayasTheme.Accent)
             ) {
                 Text("Подтвердить почту")
             }

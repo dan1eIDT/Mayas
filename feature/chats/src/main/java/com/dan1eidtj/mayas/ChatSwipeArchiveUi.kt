@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.dan1eidtj.chats.R
 import com.dan1eidtj.data.ChatSwipeAction
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 
 private fun swipeColor(action: ChatSwipeAction): Color = when (action) {
     ChatSwipeAction.READ -> Color(0xFF3994E8)
@@ -107,6 +108,7 @@ fun ChatSwipeRow(
                     targetValue = if (armed) swipeColor(action) else MayasTheme.SurfaceVariant,
                     label = "swipeRowBackground"
                 )
+                val actionContentColor = contrastingContentColor(background)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -121,12 +123,12 @@ fun ChatSwipeRow(
                         Icon(
                             imageVector = swipeIcon(action, isArchived, isMuted),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = actionContentColor,
                             modifier = Modifier.size(24.dp)
                         )
                         Text(
                             text = stringResource(swipeLabelRes(action, isArchived, isMuted, isPinned)),
-                            color = Color.White,
+                            color = actionContentColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1
@@ -197,13 +199,13 @@ fun ArchiveEntryRow(
                     .widthIn(min = 22.dp)
                     .height(22.dp)
                     .clip(CircleShape)
-                    .background(MayasTheme.TextSecondary.copy(alpha = 0.45f))
+                    .background(MayasTheme.Accent)
                     .padding(horizontal = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = unreadChats.toString(),
-                    color = Color.White,
+                    color = MayasTheme.OnAccent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )

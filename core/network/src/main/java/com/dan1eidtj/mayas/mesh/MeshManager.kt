@@ -54,10 +54,13 @@ object MeshManager {
     private const val MAX_MESSAGES = 200
     private const val MAX_PENDING_DIRECT_MESSAGES = 100
     private const val MAX_PENDING_CONNECTIONS = 8
+    private const val MAX_CONNECTED_PEERS = 16
     private const val MAX_IDENTITY_HANDSHAKE_ATTEMPTS = 5
     private const val MAX_TEXT = 1000
+    private const val MAX_PACKET_BYTES = 8192
     private const val SEEN_LIMIT = 500
-    private const val PING_INTERVAL_MS = 8_000L
+    private const val PING_INTERVAL_MS = 15_000L
+    private const val PENDING_MESSAGE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val BROADCAST = "*"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -68,6 +71,10 @@ object MeshManager {
     private lateinit var client: ConnectionsClient
     private var initialized = false
     private var running = false
+    @Volatile private var appInForeground = false
+    @Volatile private var foregroundServiceRunning = false
+    @Volatile private var serviceStartRequested = false
+    @Volatile private var serviceStopRequested = false
     private var pingJob: Job? = null
     private var pendingDirectRetryJob: Job? = null
     private var retryJob: Job? = null
@@ -130,6 +137,53 @@ object MeshManager {
         prefs.autoEnable = auto
         _state.update { it.copy(autoEnable = auto) }
         reevaluate()
+    }
+
+    /** Called by the process lifecycle observer. The service stays alive when the UI leaves foreground. */
+    fun onAppForegroundChanged(isForeground: Boolean) {
+        appInForeground = isForeground
+        if (isForeground && initialized) reevaluate()
+    }
+
+    /** Called by MeshForegroundService only after startForeground() has succeeded. */
+    fun onForegroundServiceReady(): Boolean {
+        val accepted = synchronized(lock) {
+            serviceStartRequested = false
+            val stillNeeded = isMeshRequested()
+            if (serviceStopRequested && !stillNeeded) {
+                serviceStopRequested = false
+                false
+            } else {
+                serviceStopRequested = false
+                foregroundServiceRunning = true
+                true
+            }
+        }
+        if (accepted) {
+            _state.update { it.copy(backgroundServiceActive = true) }
+            reevaluate()
+        }
+        return accepted
+    }
+
+    /** Called when Android destroys the service, including after an unexpected stop. */
+    fun onForegroundServiceStopped() {
+        val shouldReevaluate = synchronized(lock) {
+            serviceStopRequested = false
+            foregroundServiceRunning = false
+            serviceStartRequested = false
+            appInForeground && isMeshRequested()
+        }
+        _state.update { it.copy(backgroundServiceActive = false) }
+        if (running) stopInternal()
+        // Re-evaluate even after an intentional stop: the user may have re-enabled
+        // Mesh while Android was still processing the previous stop request.
+        if (shouldReevaluate) {
+            scope.launch {
+                delay(750L)
+                reevaluate()
+            }
+        }
     }
 
     fun setDisplayName(name: String) {
@@ -321,7 +375,7 @@ object MeshManager {
                         } else true
                     }
                     if (!remaining) return@launch
-                    delay(2_000L)
+                    delay(5_000L)
                 }
             }
         }
@@ -334,6 +388,11 @@ object MeshManager {
         if (currentUid.isBlank()) return
         val pending = synchronized(lock) { pendingDirectMessages.values.toList() }
         pending.forEach { item ->
+            if (item.createdAt > 0L && now >= item.createdAt && now - item.createdAt > PENDING_MESSAGE_TTL_MS) {
+                removePendingDirectMessage(item.id)
+                markDirectMessagesFailed(listOf(item.id))
+                return@forEach
+            }
             if (item.dstUid in blockedUserIds) {
                 removePendingDirectMessage(item.id)
                 markDirectMessagesFailed(listOf(item.id))
@@ -465,6 +524,7 @@ object MeshManager {
         if (peers.isEmpty()) return false
 
         val target = if (dst.isBlank()) BROADCAST else dst
+        if (target != BROADCAST && !MeshProtocol.isValidMeshId(target)) return false
         val packet = JSONObject().apply {
             put("t", "msg")
             put("id", UUID.randomUUID().toString())
@@ -511,8 +571,9 @@ object MeshManager {
 
     private fun hasInternet(cm: ConnectivityManager): Boolean {
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        // Do not require Android's VALIDATED flag here: working connections behind
+        // VPN/private DNS/carrier filtering may fail the OS probe but still reach Firebase.
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun updateInternet(cm: ConnectivityManager) {
@@ -536,15 +597,46 @@ object MeshManager {
         if (reason == MeshReason.NONE) {
             cancelRetry(resetAttempt = true)
             if (running) stopInternal()
-            _state.update { it.copy(status = MeshStatus.OFF, reason = MeshReason.NONE, lastError = null) }
+            _state.update {
+                it.copy(
+                    status = MeshStatus.OFF,
+                    reason = MeshReason.NONE,
+                    lastError = null
+                )
+            }
+            stopForegroundService()
             return
         }
         if (!MeshPermissions.hasAll(appContext)) {
             cancelRetry(resetAttempt = true)
             if (running) stopInternal()
             _state.update { it.copy(status = MeshStatus.NEEDS_PERMISSION, reason = reason) }
+            stopForegroundService()
             return
         }
+
+        // Starting a foreground service from the background is restricted on modern
+        // Android versions. Defer a missing service until the user opens Mayas again.
+        if (!foregroundServiceRunning) {
+            if (!appInForeground) {
+                _state.update {
+                    it.copy(
+                        status = MeshStatus.RECONNECTING,
+                        reason = reason,
+                        backgroundServiceActive = false
+                    )
+                }
+                return
+            }
+            val requested = requestForegroundService()
+            if (requested) {
+                _state.update { it.copy(status = MeshStatus.STARTING, reason = reason) }
+            } else {
+                scheduleRetry()
+            }
+            return
+        }
+
         if (!isBluetoothEnabled()) {
             cancelRetry(resetAttempt = true)
             if (running) stopInternal()
@@ -552,11 +644,59 @@ object MeshManager {
             return
         }
         if (running) {
-            _state.update { it.copy(reason = reason) }
+            _state.update { it.copy(reason = reason, backgroundServiceActive = true) }
             return
         }
         cancelRetry()
         startInternal(reason)
+    }
+
+    private fun isMeshRequested(): Boolean {
+        if (!initialized) return false
+        val current = _state.value
+        return current.enabled || (current.autoEnable && !current.hasInternet)
+    }
+
+    private fun requestForegroundService(): Boolean {
+        synchronized(lock) {
+            if (foregroundServiceRunning || serviceStartRequested) return true
+            serviceStartRequested = true
+        }
+        return try {
+            ContextCompat.startForegroundService(
+                appContext,
+                Intent(appContext, MeshForegroundService::class.java)
+            )
+            true
+        } catch (error: Exception) {
+            synchronized(lock) { serviceStartRequested = false }
+            Log.e(TAG, "Unable to start Mesh foreground service", error)
+            _state.update {
+                it.copy(
+                    status = MeshStatus.RECONNECTING,
+                    lastError = error.message ?: error.javaClass.simpleName,
+                    backgroundServiceActive = false
+                )
+            }
+            false
+        }
+    }
+
+    private fun stopForegroundService() {
+        val shouldStop = synchronized(lock) {
+            val exists = foregroundServiceRunning || serviceStartRequested
+            if (exists) {
+                serviceStopRequested = true
+                serviceStartRequested = false
+            }
+            exists
+        }
+        if (shouldStop) {
+            runCatching {
+                appContext.stopService(Intent(appContext, MeshForegroundService::class.java))
+            }.onFailure { Log.w(TAG, "Unable to stop Mesh foreground service", it) }
+        }
+        _state.update { it.copy(backgroundServiceActive = false) }
     }
 
     private fun localEndpointName(): String {
@@ -588,7 +728,7 @@ object MeshManager {
                                     return@addOnSuccessListener
                                 }
                                 cancelRetry(resetAttempt = true)
-                                _state.update { it.copy(status = MeshStatus.ACTIVE, lastError = null) }
+                                _state.update { it.copy(status = MeshStatus.ACTIVE, lastError = null, backgroundServiceActive = true) }
                                 startPingLoop()
                             }
                             .addOnFailureListener { fail(it) }
@@ -687,9 +827,16 @@ object MeshManager {
     private data class ParsedEndpoint(val meshId: String, val mayasUid: String?, val name: String)
 
     private fun parseEndpointName(raw: String): ParsedEndpoint? {
+        if (raw.length > 192) return null
         val parts = raw.split("|", limit = 4)
-        if (parts.size != 4 || parts[0] != NAME_PREFIX || parts[1].length != 8) return null
-        return ParsedEndpoint(meshId = parts[1], mayasUid = parts[2].ifBlank { null }, name = parts[3])
+        if (parts.size != 4 || parts[0] != NAME_PREFIX || !MeshProtocol.isValidMeshId(parts[1])) return null
+        val uid = parts[2].takeIf { it.isNotBlank() }
+        if (uid != null && !MeshProtocol.isValidAccountUid(uid)) return null
+        return ParsedEndpoint(
+            meshId = parts[1],
+            mayasUid = uid,
+            name = MeshProtocol.sanitizeDisplayName(parts[3])
+        )
     }
 
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
@@ -748,7 +895,11 @@ object MeshManager {
                 return
             }
             val shouldReject = synchronized(lock) {
-                if (pendingPeerNames.size >= MAX_PENDING_CONNECTIONS) {
+                val alreadyConnected = _state.value.peers.any { it.meshId == parsed.meshId }
+                val alreadyPending = pendingPeerNames.values.any { it.meshId == parsed.meshId }
+                if (alreadyConnected || alreadyPending || _state.value.peers.size >= MAX_CONNECTED_PEERS ||
+                    pendingPeerNames.size >= MAX_PENDING_CONNECTIONS
+                ) {
                     true
                 } else {
                     pendingPeerNames[endpointId] = parsed
@@ -781,7 +932,7 @@ object MeshManager {
             if (result.status.isSuccess && parsed != null) {
                 _state.update {
                     it.copy(
-                        peers = it.peers.filter { p -> p.endpointId != endpointId } +
+                        peers = it.peers.filter { p -> p.endpointId != endpointId && p.meshId != parsed.meshId } +
                             MeshPeer(endpointId, parsed.meshId, parsed.name, parsed.mayasUid),
                         discovered = it.discovered.filter { d -> d.endpointId != endpointId }
                     )
@@ -811,7 +962,7 @@ object MeshManager {
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             val bytes = payload.asBytes() ?: return
-            if (bytes.size > 8192) return
+            if (bytes.isEmpty() || bytes.size > MAX_PACKET_BYTES) return
             val packet = try {
                 JSONObject(String(bytes, Charsets.UTF_8))
             } catch (e: Exception) {
@@ -824,14 +975,22 @@ object MeshManager {
     }
 
     private fun sendPacket(endpointId: String, packet: JSONObject) {
-        client.sendPayload(endpointId, Payload.fromBytes(packet.toString().toByteArray(Charsets.UTF_8)))
-            .addOnFailureListener { e ->
-                Log.w(TAG, "sendPayload failed: ${e.message}")
-                val apiException = e as? com.google.android.gms.common.api.ApiException
-                if (apiException?.statusCode == com.google.android.gms.nearby.connection.ConnectionsStatusCodes.STATUS_ENDPOINT_UNKNOWN) {
-                    _state.update { it.copy(peers = it.peers.filter { p -> p.endpointId != endpointId }) }
+        val bytes = packet.toString().toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty() || bytes.size > MAX_PACKET_BYTES) {
+            Log.w(TAG, "Dropped oversized Mesh packet (${bytes.size} bytes)")
+            return
+        }
+        runCatching { client.sendPayload(endpointId, Payload.fromBytes(bytes)) }
+            .onSuccess { task ->
+                task.addOnFailureListener { error ->
+                    Log.w(TAG, "sendPayload failed: ${error.message}")
+                    val apiException = error as? com.google.android.gms.common.api.ApiException
+                    if (apiException?.statusCode == com.google.android.gms.nearby.connection.ConnectionsStatusCodes.STATUS_ENDPOINT_UNKNOWN) {
+                        _state.update { it.copy(peers = it.peers.filter { peer -> peer.endpointId != endpointId }) }
+                    }
                 }
             }
+            .onFailure { error -> Log.w(TAG, "sendPayload could not be queued", error) }
     }
 
     private fun handlePacket(fromEndpoint: String, packet: JSONObject) {
@@ -1081,19 +1240,25 @@ object MeshManager {
         val dst = packet.optString("dst")
         val rawText = packet.optString("text")
         val text = rawText.take(MAX_TEXT)
-        val ttl = packet.optInt("ttl", 0).coerceIn(0, MAX_TTL)
+        val ttl = packet.optInt("ttl", 0)
         val hopsFromPacket = packet.optInt("hops", 0)
         val privateChat = packet.optBoolean("privateChat", false)
-        val packetSrcUid = packet.optString("srcUid").take(128)
-        val packetDstUid = packet.optString("dstUid").take(128)
+        val packetSrcUid = packet.optString("srcUid")
+        val packetDstUid = packet.optString("dstUid")
         val peer = _state.value.peers.firstOrNull { it.endpointId == fromEndpoint } ?: return
 
         // Reject malformed or oversized payloads before they enter the relay queue.
-        if (id.isBlank() || id.length > 80 || text.isBlank() || rawText.length > MAX_TEXT ||
-            src.length != 8 || !src.all { it in '0'..'9' || it in 'a'..'f' } ||
-            (dst != BROADCAST && (dst.length != 8 || !dst.all { it in '0'..'9' || it in 'a'..'f' })) ||
-            ttl !in 1..MAX_TTL || hopsFromPacket !in 0..MAX_TTL || src == prefs.ownId ||
-            packetSrcUid.length > 128 || packetDstUid.length > 128
+        if (!MeshProtocol.isValidMessageEnvelope(
+                id = id,
+                src = src,
+                dst = dst,
+                text = rawText,
+                ttl = ttl,
+                hops = hopsFromPacket,
+                localMeshId = prefs.ownId
+            ) || packetSrcUid.length > 128 || packetDstUid.length > 128 ||
+            (packetSrcUid.isNotBlank() && !MeshProtocol.isValidAccountUid(packetSrcUid)) ||
+            (packetDstUid.isNotBlank() && !MeshProtocol.isValidAccountUid(packetDstUid))
         ) return
 
         // A direct packet must identify the connected peer as its source. Relayed
@@ -1129,10 +1294,13 @@ object MeshManager {
             val message = MeshMessage(
                 id = id,
                 srcId = src,
-                srcName = packet.optString("srcName").take(24),
+                srcName = MeshProtocol.sanitizeDisplayName(packet.optString("srcName")),
                 dst = dst,
                 text = text,
-                timestamp = packet.optLong("ts", System.currentTimeMillis()),
+                timestamp = MeshProtocol.normalizedTimestamp(
+                    packet.optLong("ts", System.currentTimeMillis()),
+                    System.currentTimeMillis()
+                ),
                 outgoing = false,
                 hops = hops,
                 srcUid = packetSrcUid.ifBlank { peer.mayasUid.orEmpty() },

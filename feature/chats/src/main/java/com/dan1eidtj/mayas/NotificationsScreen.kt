@@ -3,6 +3,7 @@
 package com.dan1eidtj.mayas
 
 import com.dan1eidtj.chats.R
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhoneMissed
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Settings
@@ -50,8 +52,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -66,6 +71,7 @@ fun NotificationsScreen(
     val vm: NotificationsViewModel = viewModel()
     val notifications by vm.notifications.collectAsState()
     val isLoading by vm.isLoading.collectAsState()
+    val context = LocalContext.current
 
     Scaffold(
         containerColor = MayasTheme.Background,
@@ -107,7 +113,7 @@ fun NotificationsScreen(
                 isLoading -> {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center).size(28.dp),
-                        color = MayasTheme.GlowPurple
+                        color = MayasTheme.Accent
                     )
                 }
                 notifications.isEmpty() -> {
@@ -132,10 +138,28 @@ fun NotificationsScreen(
                                             val actionUrl = item.payload["actionUrl"] as? String
                                             if (!actionUrl.isNullOrBlank()) onOpenPromoAction(actionUrl)
                                         }
-                                        NotificationType.SYSTEM -> {}
+                                        NotificationType.SYSTEM,
+                                        NotificationType.CONTACT_PHOTO_SUGGESTION -> {}
                                     }
                                 },
-                                onDelete = { vm.delete(item.id) }
+                                onDelete = { vm.delete(item.id) },
+                                onRespondToPhoto = { accept ->
+                                    vm.respondToContactPhotoSuggestion(item.id, accept) { error ->
+                                        if (error != null) {
+                                            Toast.makeText(
+                                                context,
+                                                error.localizedMessage ?: context.getString(R.string.contact_photo_response_failed),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(if (accept) R.string.contact_photo_accepted else R.string.contact_photo_declined),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
@@ -181,7 +205,8 @@ private fun EmptyNotificationsState() {
 private fun NotificationRow(
     item: NotificationItem,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onRespondToPhoto: (Boolean) -> Unit
 ) {
     val (icon, iconTint) = when (item.type) {
         NotificationType.MISSED_CALL -> {
@@ -191,6 +216,7 @@ private fun NotificationRow(
         }
         NotificationType.SYSTEM -> Icons.Default.Settings to MayasTheme.TextSecondary
         NotificationType.PROMO -> Icons.Default.Campaign to MayasTheme.GlowGold
+        NotificationType.CONTACT_PHOTO_SUGGESTION -> Icons.Default.PhotoCamera to MayasTheme.Accent
     }
 
     Row(
@@ -198,7 +224,7 @@ private fun NotificationRow(
             .fillMaxWidth()
             .clickable { onClick() }
             .background(
-                if (!item.isRead) MayasTheme.GlowPurple.copy(alpha = 0.06f) else Color.Transparent
+                if (!item.isRead) MayasTheme.Accent.copy(alpha = 0.06f) else Color.Transparent
             )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -238,6 +264,33 @@ private fun NotificationRow(
                 color = MayasTheme.TextSecondary.copy(alpha = 0.7f),
                 fontSize = 11.sp
             )
+            if (item.type == NotificationType.CONTACT_PHOTO_SUGGESTION && item.payload["status"] == "pending") {
+                val photoUrl = item.payload["photoUrl"] as? String
+                if (!photoUrl.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    AsyncImage(
+                        model = photoUrl,
+                        contentDescription = null,
+                        modifier = Modifier.size(88.dp).clip(RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Button(
+                        onClick = { onRespondToPhoto(true) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(stringResource(R.string.contact_photo_accept), fontSize = 12.sp)
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = { onRespondToPhoto(false) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(stringResource(R.string.contact_photo_decline), color = MayasTheme.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
         }
 
         if (!item.isRead) {
@@ -246,7 +299,7 @@ private fun NotificationRow(
                 modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(MayasTheme.GlowPurple)
+                    .background(MayasTheme.Accent)
             )
         }
     }

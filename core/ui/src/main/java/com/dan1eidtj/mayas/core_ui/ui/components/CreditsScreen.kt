@@ -64,9 +64,6 @@ import androidx.compose.ui.res.stringResource
 import com.dan1eidtj.mayas.core_ui.utils.InstallSourceProvider
 import com.dan1eidtj.mayas.core_ui.utils.label
 
-private val IconPurple = Color(0xFF9C6ADE)
-private val IconBlue = Color(0xFF5AC8FA)
-
 private data class CreditEntry(val roleRes: Int, val handleRes: Int)
 
 private val CREDITS = listOf(
@@ -80,6 +77,13 @@ private val CREDITS = listOf(
 @Composable
 fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
     val context = LocalContext.current
+    val iconPurple = MayasTheme.Accent
+    val iconBlue = MayasTheme.AccentLight
+    val backgroundColor = MayasTheme.Background
+    val surfaceColor = MayasTheme.Surface
+    val primaryTextColor = MayasTheme.TextPrimary
+    val secondaryTextColor = MayasTheme.TextSecondary
+    val accentTextColor = contrastingContentColor(iconPurple)
 
     val appVersion = remember(context) {
         try {
@@ -144,7 +148,7 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(backgroundColor)
     ) {
 
         Box(
@@ -153,9 +157,9 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            IconPurple.copy(alpha = bgAlpha),
-                            IconBlue.copy(alpha = bgAlpha * 0.6f),
-                            Color.Black
+                            iconPurple.copy(alpha = bgAlpha),
+                            iconBlue.copy(alpha = bgAlpha * 0.6f),
+                            backgroundColor
                         ),
                         radius = 900f
                     )
@@ -177,7 +181,7 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                         .size(88.dp)
                         .graphicsLayer { translationY = iconFloat }
                         .clip(RoundedCornerShape(24.dp))
-                        .background(Color.Black),
+                        .background(surfaceColor),
                     contentAlignment = Alignment.Center
                 ) {
                     if (effectiveIcon != null) {
@@ -191,7 +195,7 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                             Modifier
                                 .size(88.dp)
                                 .background(
-                                    Brush.linearGradient(listOf(IconPurple, IconBlue)),
+                                    Brush.linearGradient(listOf(iconPurple, iconBlue)),
                                     shape = RoundedCornerShape(24.dp)
                                 )
                         )
@@ -205,7 +209,7 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                 stringResource(R.string.credits_app_name),
                 fontSize = 32.sp,
                 letterSpacing = 6.sp,
-                color = Color.White,
+                color = primaryTextColor,
                 fontWeight = FontWeight.Bold
             )
 
@@ -215,7 +219,7 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                 Text(
                     visibleText,
                     fontSize = 16.sp,
-                    color = Color.White.copy(alpha = 0.75f)
+                    color = secondaryTextColor
                 )
                 if (!creditsShown) {
                     val cursorAlpha by infinite.animateFloat(
@@ -227,7 +231,7 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                     Text(
                         "▌",
                         fontSize = 16.sp,
-                        color = IconBlue.copy(alpha = cursorAlpha),
+                        color = iconBlue.copy(alpha = cursorAlpha),
                         modifier = Modifier.padding(start = 2.dp)
                     )
                 }
@@ -251,7 +255,7 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                                     Modifier
                                         .size(6.dp)
                                         .background(
-                                            Brush.linearGradient(listOf(IconPurple, IconBlue)),
+                                            Brush.linearGradient(listOf(iconPurple, iconBlue)),
                                             shape = CircleShape
                                         )
                                 )
@@ -260,11 +264,11 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                                     androidx.compose.ui.res.stringResource(entry.roleRes).uppercase(),
                                     fontSize = 12.sp,
                                     letterSpacing = 2.sp,
-                                    color = IconBlue
+                                    color = iconBlue
                                 )
                             }
                             Spacer(Modifier.height(2.dp))
-                            Text(androidx.compose.ui.res.stringResource(entry.handleRes), color = Color.White, fontSize = 17.sp)
+                            Text(androidx.compose.ui.res.stringResource(entry.handleRes), color = primaryTextColor, fontSize = 17.sp)
                         }
                     }
                 }
@@ -306,13 +310,13 @@ fun CreditsScreen(onBack: () -> Unit, icon: Painter? = null) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            Brush.horizontalGradient(listOf(IconPurple, IconBlue)),
+                            Brush.horizontalGradient(listOf(iconPurple, iconBlue)),
                             shape = RoundedCornerShape(16.dp)
                         )
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(androidx.compose.ui.res.stringResource(R.string.back), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(androidx.compose.ui.res.stringResource(R.string.back), color = accentTextColor, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

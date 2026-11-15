@@ -38,9 +38,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
+import androidx.compose.material3.AlertDialog as ComposeAlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,6 +84,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import java.util.Locale
+import java.util.Calendar
 
 
 class MainActivity : ComponentActivity() {
@@ -313,6 +318,27 @@ class MainActivity : ComponentActivity() {
 
         dialog.window?.setGravity(Gravity.BOTTOM)
         dialog.show()
+
+        val systemNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val savedScheme = ThemePreferences.loadSelectedScheme(this)
+        val followSystem = ThemePreferences.loadFollowSystem(this)
+        val selectedScheme = when {
+            savedScheme == null -> if (systemNight) DarkMayasColorScheme else LightMayasColorScheme
+            followSystem && savedScheme.isStandardScheme() -> if (systemNight) DarkMayasColorScheme else LightMayasColorScheme
+            else -> savedScheme
+        }
+        dialog.window?.setBackgroundDrawable(ColorDrawable(selectedScheme.surface.toArgb()))
+        dialog.findViewById<android.widget.TextView>(android.R.id.message)
+            ?.setTextColor(selectedScheme.textPrimary.toArgb())
+        val alertTitleId = resources.getIdentifier("alertTitle", "id", "android")
+        if (alertTitleId != 0) {
+            dialog.findViewById<android.widget.TextView>(alertTitleId)
+                ?.setTextColor(selectedScheme.textPrimary.toArgb())
+        }
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            ?.setTextColor(selectedScheme.accent.toArgb())
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)
+            ?.setTextColor(selectedScheme.accent.toArgb())
     }
 }
 @RequiresApi(Build.VERSION_CODES.O)
@@ -331,6 +357,83 @@ fun MayasApp(
     val navController = rememberNavController()
     val monetizationVm: MonetizationVM = viewModel()
     val user = vm.user
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentBackStackEntry?.destination?.route
+    val currentProfileUid = currentBackStackEntry?.arguments?.getString("uid")
+    val currentProfileIsGroup = currentBackStackEntry?.arguments?.getBoolean("isGroup") ?: false
+    val isOwnProfileOpen = user != null && currentRoute == Screen.Profile.route &&
+        currentProfileUid == user.uid && !currentProfileIsGroup
+    var accountPhone by remember(user?.uid) { mutableStateOf("") }
+    var isPhoneStatusLoaded by remember(user?.uid) { mutableStateOf(user == null) }
+    var phoneLookupFailed by remember(user?.uid) { mutableStateOf(false) }
+    var showPhoneReminder by remember(user?.uid) { mutableStateOf(false) }
+    val appContext = LocalContext.current
+    val phoneDeadlineReached = Calendar.getInstance().let { now ->
+        val deadline = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 1, 0, 0, 0)
+        }
+        now.timeInMillis >= deadline.timeInMillis
+    }
+
+    LaunchedEffect(user?.uid) {
+        if (user == null) {
+            accountPhone = ""
+            isPhoneStatusLoaded = true
+            phoneLookupFailed = false
+        } else {
+            isPhoneStatusLoaded = false
+            phoneLookupFailed = false
+            vm.getMyPhone(
+                onResult = { phone ->
+                    accountPhone = phone
+                    isPhoneStatusLoaded = true
+                },
+                onError = {
+                    phoneLookupFailed = true
+                    isPhoneStatusLoaded = true
+                }
+            )
+        }
+    }
+
+    LaunchedEffect(user?.uid, currentRoute) {
+        if (user != null && currentRoute == Screen.Chats.route) {
+            vm.getMyPhone(
+                onResult = { phone ->
+                    accountPhone = phone
+                    isPhoneStatusLoaded = true
+                    phoneLookupFailed = false
+                },
+                onError = {
+                    phoneLookupFailed = true
+                    isPhoneStatusLoaded = true
+                }
+            )
+        }
+    }
+
+    val phoneIsMissing = user != null && isPhoneStatusLoaded &&
+        !phoneLookupFailed && accountPhone.isBlank()
+
+    LaunchedEffect(user?.uid, phoneIsMissing, isOwnProfileOpen, phoneDeadlineReached, currentRoute) {
+        if (!phoneIsMissing || isOwnProfileOpen || phoneDeadlineReached || user == null) {
+            showPhoneReminder = false
+        } else {
+            val preferences = appContext.getSharedPreferences(
+                "mayas_app_preferences",
+                Context.MODE_PRIVATE
+            )
+            val key = "phone_requirement_last_prompted_${user.uid}"
+            val now = System.currentTimeMillis()
+            val lastPrompted = preferences.getLong(key, 0L)
+            if (now - lastPrompted >= 24L * 60L * 60L * 1000L) {
+                preferences.edit().putLong(key, now).apply()
+                showPhoneReminder = true
+            }
+        }
+    }
+
     var showUserSearchDialog by remember { mutableStateOf(false) }
 
     // ты че дебил?
@@ -361,10 +464,6 @@ fun MayasApp(
             }
         } else {
             callManager.startListeningForIncomingCalls()
-            // Стартуем эти три подписки только когда юзер точно авторизован — раньше они
-            // запускались в onCreate() безусловно, до восстановления сессии FirebaseAuth
-            // на холодном старте, из-за чего Firestore видел request.auth == null и отдавал
-            // PERMISSION_DENIED даже на правила, которые сами по себе корректны.
             ShopRepository.startListening()
             ShopBannerRepository.startListening()
             ShopTabRepository.startListening()
@@ -593,6 +692,19 @@ fun MayasApp(
                         },
                         onNavigateToCustomization = {
                             navController.navigate(Screen.Customization.route)
+                        },
+                        onPhoneNumberSaved = {
+                            vm.getMyPhone(
+                                onResult = { phone ->
+                                    accountPhone = phone
+                                    isPhoneStatusLoaded = true
+                                    phoneLookupFailed = false
+                                },
+                                onError = {
+                                    phoneLookupFailed = true
+                                    isPhoneStatusLoaded = true
+                                }
+                            )
                         }
                     )
                 }
@@ -798,7 +910,7 @@ fun MayasApp(
             }
             val pendingMeshConnection = meshUiState.pendingConnections.firstOrNull { !it.acceptedByUser }
             if (user != null && pendingMeshConnection != null) {
-                AlertDialog(
+                ComposeAlertDialog(
                     onDismissRequest = {
                         MeshManager.rejectPendingConnection(pendingMeshConnection.endpointId)
                     },
@@ -888,6 +1000,64 @@ fun MayasApp(
                     onCancelled = {
                         SharedContentManager.pendingInviteCode = null
                     },
+                )
+            }
+
+            if (phoneIsMissing && phoneDeadlineReached && !isOwnProfileOpen && user != null) {
+                Surface(
+                    modifier = Modifier.fillMaxSize().zIndex(50f),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            stringResource(R.string.phone_required_title),
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            stringResource(R.string.phone_required_blocked_desc),
+                            modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp),
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Button(
+                            onClick = {
+                                navController.navigate(Screen.Profile.create(user.uid, isGroup = false)) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        ) {
+                            Text(stringResource(R.string.phone_required_add_action))
+                        }
+                    }
+                }
+            } else if (showPhoneReminder && phoneIsMissing && !isOwnProfileOpen && user != null) {
+                ComposeAlertDialog(
+                    onDismissRequest = { showPhoneReminder = false },
+                    title = { Text(stringResource(R.string.phone_required_title)) },
+                    text = { Text(stringResource(R.string.phone_required_reminder_desc)) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showPhoneReminder = false
+                                navController.navigate(Screen.Profile.create(user.uid, isGroup = false)) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        ) {
+                            Text(stringResource(R.string.phone_required_add_action))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showPhoneReminder = false }) {
+                            Text(stringResource(R.string.phone_required_later_action))
+                        }
+                    }
                 )
             }
         }

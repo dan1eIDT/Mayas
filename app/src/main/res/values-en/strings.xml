@@ -24,4 +24,9 @@
     <string name="notification_reply_failed">Could not send reply. Open the chat and try again.</string>
     <string name="notification_mark_read_requires_login">Sign in to Mayas to mark this chat as read.</string>
     <string name="notification_mark_read_failed">Could not mark the chat as read. Open it in Mayas and try again.</string>
+    <string name="phone_required_title">Add your phone number</string>
+    <string name="phone_required_reminder_desc">Link a phone number to your Mayas account before December 1, 2026. After that date, app access will be limited until a number is added.</string>
+    <string name="phone_required_blocked_desc">Starting December 1, 2026, a linked phone number is required to use Mayas. Add your number in your profile to continue using the app.</string>
+    <string name="phone_required_add_action">Add number</string>
+    <string name="phone_required_later_action">Later</string>
 </resources>

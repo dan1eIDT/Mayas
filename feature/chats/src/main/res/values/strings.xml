@@ -99,11 +99,35 @@
     <string name="empty_notifications_desc">Пропущенные звонки, системные штуки и акции\nбудут появляться здесь</string>
 
     <!-- ContactsSyncScreen -->
+    <string name="contacts_title">Контакты</string>
+    <string name="contacts_add_action">Добавить</string>
+    <string name="contacts_add_title">Новый контакт</string>
+    <string name="contacts_add_search_label">@username или номер телефона</string>
+    <string name="contacts_custom_name_label">Как назвать контакт?</string>
+    <string name="contacts_find_action">Найти</string>
+    <string name="contacts_user_not_found">Пользователь Mayas не найден</string>
+    <string name="contacts_save_failed">Не удалось сохранить контакт</string>
+    <string name="contacts_load_failed">Не удалось загрузить контакты</string>
+    <string name="contacts_remove_failed">Не удалось удалить контакт</string>
+    <string name="contacts_edit_title">Изменить контакт</string>
+    <string name="contacts_remove_title">Удалить контакт?</string>
+    <string name="contacts_remove_message">Удалить %1$s из контактов Mayas?</string>
+    <string name="contacts_edit_action">Изменить имя</string>
+    <string name="contacts_delete_action">Удалить</string>
+    <string name="contacts_remove_action">Удалить контакт</string>
+    <string name="contacts_sync_action">Синхронизировать</string>
+    <string name="contacts_search_hint">Поиск по контактам</string>
+    <string name="contacts_saved_section">Мои контакты · %1$d</string>
+    <string name="contacts_empty_title">Пока нет контактов</string>
+    <string name="contacts_search_empty">Ничего не найдено</string>
+    <string name="contacts_empty_desc">Добавь пользователя по имени или номеру либо синхронизируй телефонную книгу.</string>
+    <string name="contacts_sync_permission_title">Синхронизировать телефонную книгу</string>
+    <string name="contacts_sync_permission_desc">Mayas проверяет номера из адресной книги по индексу аккаунтов. В аккаунт сохраняются только найденные пользователи и их имена; вся адресная книга целиком не загружается.</string>
     <string name="error_read_contacts_failed">Не удалось прочитать контакты</string>
     <string name="contacts_in_mayas_title">Контакты в Маяс</string>
     <string name="searching_friends">Ищем твоих друзей в Маяс…</string>
     <string name="contacts_permission_needed">Нужен доступ к контактам</string>
-    <string name="contacts_permission_desc">Маяс сравнит номера из твоей адресной книги с зарегистрированными юзерами — сами номера контактов никуда не выгружаются</string>
+    <string name="contacts_permission_desc">Маяс проверит номера из адресной книги по индексу аккаунтов. В список попадут только найденные пользователи; имена и номера остальных контактов не сохраняются в аккаунте.</string>
     <string name="allow_access">Разрешить доступ</string>
     <string name="something_went_wrong">Что-то пошло не так</string>
     <string name="retry_action">Повторить</string>
@@ -116,12 +140,14 @@
     <string name="not_on_mayas_label">Не в Маяс</string>
 
     <!-- ChatListScreen -->
-    <string name="waiting_for_network_dots">Жди инет%1$s</string>
-    <string name="no_connection_dots">Нет связи%1$s</string>
+    <string name="waiting_for_network_dots">Подключение%1$s</string>
+    <string name="no_connection_dots">Нет связи с сервером%1$s</string>
+    <string name="no_internet_dots">Нет подключения к интернету%1$s</string>
+    <string name="sync_error_dots">Ошибка синхронизации%1$s</string>
     <string name="create_channel">Создать канал</string>
     <string name="invite_friend_action">Пригласить друга</string>
     <string name="invite_friend_share_text">Заходи в Маяс , не похалеешь) - https://dan1eidt.github.io/mayas-site/</string>
-    <string name="find_contacts_action">Найти контакты</string>
+    <string name="find_contacts_action">Контакты</string>
     <string name="search_chats_action">Поиск чатов</string>
     <string name="error_open_link_failed">Не удалось открыть ссылку: %1$s</string>
     <string name="pinned_chats_section_label">ЗАКРЕПЛЁННЫЕ ЧАТЫ</string>
@@ -181,4 +207,26 @@
     <string name="mesh_online">Онлайн Mesh</string>
     <string name="message_transport_mesh">(не переведено)</string>
     <string name="set_emoji_status">Установить эмодзи-статус</string>
+    <string name="contacts_first_name">Имя</string>
+    <string name="contacts_last_name">Фамилия</string>
+    <string name="contacts_note">Заметка</string>
+    <string name="contacts_note_hint">Добавьте личную заметку…</string>
+    <string name="contacts_note_private">Заметку видите только вы.</string>
+    <string name="contacts_suggest_photo">Предложить фото для %1$s</string>
+    <string name="contacts_suggest_photo_desc">Отправить фотографию пользователю на подтверждение</string>
+    <string name="contacts_set_personal_photo">Установить фото для %1$s</string>
+    <string name="contacts_set_personal_photo_desc">Выбрать изображение, которое будете видеть только вы</string>
+    <string name="contacts_personal_photo_active">Личная фотография контакта</string>
+    <string name="contacts_remove_personal_photo">Убрать личную фотографию</string>
+    <string name="contacts_personal_photo_info">Вы можете заменить фотографию контакта другой по своему выбору. Она будет видна только вам.</string>
+    <string name="contacts_photo_uploading">Обрабатываем фотографию…</string>
+    <string name="contacts_photo_failed">Не удалось загрузить фотографию</string>
+    <string name="contacts_done">Готово</string>
+    <string name="contact_photo_suggestion_title">Предложение фотографии</string>
+    <string name="contact_photo_suggestion_body">%1$s предлагает фотографию для вашего профиля</string>
+    <string name="contact_photo_accept">Установить фото</string>
+    <string name="contact_photo_decline">Отклонить</string>
+    <string name="contact_photo_response_failed">Не удалось обработать предложение фотографии</string>
+    <string name="contact_photo_accepted">Фотография установлена</string>
+    <string name="contact_photo_declined">Предложение отклонено</string>
 </resources>

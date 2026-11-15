@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,20 +94,20 @@ fun B2Image(
             blocked -> Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.DarkGray)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { manual = true },
                 contentAlignment = Alignment.Center
             ) {
                 androidx.compose.material3.Icon(
                     androidx.compose.material.icons.Icons.Default.Download,
                     contentDescription = null,
-                    tint = Color.White
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             error -> Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.DarkGray)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { attempt++ }
             )
             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

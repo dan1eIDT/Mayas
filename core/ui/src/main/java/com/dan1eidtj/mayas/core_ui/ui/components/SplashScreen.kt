@@ -5,7 +5,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -37,8 +36,19 @@ fun SplashScreen() {
     val newYearText = stringResource(R.string.event_new_year)
     val xDayText = stringResource(R.string.event_x_day)
     val tryTgText = stringResource(R.string.event_try_tg)
+    val themeAccent = MayasTheme.Accent
 
-    val eventData = remember {
+    val eventData = remember(
+        day8MarchText,
+        dan1eYtBdayText,
+        dan1eBdayText,
+        victoryDayText,
+        summerText,
+        newYearText,
+        xDayText,
+        tryTgText,
+        themeAccent
+    ) {
         val calendar = Calendar.getInstance()
         val day = calendar.get(Calendar.DAY_OF_MONTH)
         val month = calendar.get(Calendar.MONTH) + 1
@@ -51,7 +61,7 @@ fun SplashScreen() {
             day == 8 && month == 3 -> day8MarchText to Color(0xFFFF4081)
             day == 31 && month == 12 -> newYearText to Color(0xFF00B1FF)
             day == 30 && month == 7 -> xDayText to Color(0xFF00FF19)
-            else -> tryTgText to MayasTheme.RedAccent
+            else -> tryTgText to themeAccent
         }
     }
 
@@ -59,8 +69,7 @@ fun SplashScreen() {
     val accentColor = eventData.second
 
 
-    val isDark = isSystemInDarkTheme()
-    val logoColor = if (isDark) Color.White else Color.Black
+    val logoColor = MayasTheme.IconPrimary
 
     val infinite = rememberInfiniteTransition(label = "cyber")
 
@@ -177,7 +186,7 @@ fun SplashScreen() {
                 .padding(bottom = 50.dp)
                 .width(150.dp)
                 .height(1.dp)
-                .background(Color.White.copy(alpha = 0.1f))
+                .background(MayasTheme.Divider.copy(alpha = 0.85f))
         ) {
             Box(
                 modifier = Modifier

@@ -181,7 +181,7 @@ fun StoryCreatorDialog(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        Box(modifier = Modifier.fillMaxSize().background(if (mediaUri == null) MayasTheme.Background else Color.Black)) {
             val uri = mediaUri
             if (uri == null) {
                 Column(
@@ -195,7 +195,7 @@ fun StoryCreatorDialog(
                 ) {
                     Text(
                         stringResource(R.string.story_create_title),
-                        color = Color.White,
+                        color = MayasTheme.TextPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -209,7 +209,7 @@ fun StoryCreatorDialog(
                     }
                     Spacer(Modifier.height(20.dp))
                     TextButton(onClick = onDismiss) {
-                        Text(stringResource(com.dan1eidtj.mayas.ui.R.string.cancel), color = Color.White.copy(alpha = 0.7f))
+                        Text(stringResource(com.dan1eidtj.mayas.ui.R.string.cancel), color = MayasTheme.TextSecondary)
                     }
                 }
             } else {
@@ -398,14 +398,14 @@ private fun CreatorOption(icon: ImageVector, label: String, onClick: () -> Unit)
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.12f))
+            .background(MayasTheme.SurfaceVariant)
             .clickable { onClick() }
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Icon(icon, null, tint = MayasTheme.Accent, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(16.dp))
-        Text(label, color = Color.White, fontSize = 16.sp)
+        Text(label, color = MayasTheme.TextPrimary, fontSize = 16.sp)
     }
 }
 
@@ -418,7 +418,7 @@ private fun PrivacyChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        Text(label, color = Color.White, fontSize = 13.sp)
+        Text(label, color = if (selected) MayasTheme.OnAccent else Color.White, fontSize = 13.sp)
     }
 }
 

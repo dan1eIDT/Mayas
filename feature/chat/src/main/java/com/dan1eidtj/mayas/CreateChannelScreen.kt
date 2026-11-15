@@ -144,8 +144,8 @@ fun CreateChannelScreen(
         floatingActionButton = {
             if (canSubmit) {
                 FloatingActionButton(
-                    containerColor = MayasTheme.GlowPurple,
-                    contentColor = Color.White,
+                    containerColor = MayasTheme.Accent,
+                    contentColor = MayasTheme.OnAccent,
                     shape = CircleShape,
                     onClick = {
                         isCreating = true
@@ -167,7 +167,7 @@ fun CreateChannelScreen(
                     }
                 ) {
                     if (isCreating) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MayasTheme.OnAccent, strokeWidth = 2.dp)
                     } else {
                         Icon(imageVector = Icons.Default.Check, contentDescription = null)
                     }
@@ -191,7 +191,7 @@ fun CreateChannelScreen(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(MayasTheme.GlowPurple)
+                        .background(MayasTheme.Accent)
                         .clickable(enabled = !isUploadingAvatar) { avatarLauncher.launch("image/*") },
                     contentAlignment = Alignment.Center
                 ) {
@@ -199,14 +199,14 @@ fun CreateChannelScreen(
                         MayasAvatar(
                             url = channelAvatarKey,
                             icon = "ghost",
-                            glowColor = MayasTheme.GlowPurple,
+                            glowColor = MayasTheme.Accent,
                             isPremium = false,
                             useCustomAvatar = true,
                             size = 72.dp,
                             frameType = "none"
                         )
                     } else {
-                        Icon(Icons.Outlined.CameraAlt, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Outlined.CameraAlt, null, tint = MayasTheme.OnAccent, modifier = Modifier.size(28.dp))
                     }
                     if (isUploadingAvatar) {
                         Box(
@@ -228,7 +228,7 @@ fun CreateChannelScreen(
                             .border(2.dp, MayasTheme.Background, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Edit, null, tint = MayasTheme.GlowPurple, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Default.Edit, null, tint = MayasTheme.Accent, modifier = Modifier.size(12.dp))
                     }
                 }
 
@@ -320,7 +320,7 @@ fun CreateChannelScreen(
                     )
                     when (usernameStatus) {
                         UsernameStatus.CHECKING -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        UsernameStatus.AVAILABLE -> Icon(Icons.Default.Check, null, tint = Color(0xFF4CAF50))
+                        UsernameStatus.AVAILABLE -> Icon(Icons.Default.Check, null, tint = MayasTheme.Success)
                         else -> {}
                     }
                 }
@@ -334,7 +334,7 @@ fun CreateChannelScreen(
                         UsernameStatus.INVALID -> stringResource(R.string.username_hint)
                     },
                     color = when (usernameStatus) {
-                        UsernameStatus.AVAILABLE -> Color(0xFF4CAF50)
+                        UsernameStatus.AVAILABLE -> MayasTheme.Success
                         UsernameStatus.TAKEN, UsernameStatus.INVALID -> MayasTheme.ErrorRed
                         else -> MayasTheme.TextSecondary
                     },
@@ -352,7 +352,7 @@ fun CreateChannelScreen(
 private fun SectionLabel(text: String) {
     Text(
         text = text,
-        color = MayasTheme.GlowPurple,
+        color = MayasTheme.Accent,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.5.sp,
@@ -379,10 +379,10 @@ private fun PrivacyTypeRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(MayasTheme.GlowPurple.copy(alpha = 0.15f)),
+                .background(MayasTheme.Accent.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = MayasTheme.GlowPurple, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = MayasTheme.Accent, modifier = Modifier.size(18.dp))
         }
 
         Spacer(Modifier.width(12.dp))
@@ -404,7 +404,7 @@ private fun RadioDot(selected: Boolean) {
         modifier = Modifier
             .size(20.dp)
             .clip(CircleShape)
-            .border(2.dp, if (selected) MayasTheme.GlowPurple else MayasTheme.TextSecondary.copy(alpha = 0.4f), CircleShape),
+            .border(2.dp, if (selected) MayasTheme.Accent else MayasTheme.TextSecondary.copy(alpha = 0.4f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (selected) {
@@ -412,7 +412,7 @@ private fun RadioDot(selected: Boolean) {
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(MayasTheme.GlowPurple)
+                    .background(MayasTheme.Accent)
             )
         }
     }
@@ -426,7 +426,7 @@ private fun tgTextFieldColors() = TextFieldDefaults.colors(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
     disabledIndicatorColor = Color.Transparent,
-    cursorColor = MayasTheme.GlowPurple,
+    cursorColor = MayasTheme.Accent,
     focusedTextColor = MayasTheme.TextPrimary,
     unfocusedTextColor = MayasTheme.TextPrimary
 )

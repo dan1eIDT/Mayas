@@ -504,7 +504,7 @@ private fun SystemMessageRow(
 ) {
     val isMissedCall = message.type == MessageType.CALL &&
             (message.callStatus == CallStatus.MISSED || message.callStatus == CallStatus.DECLINED)
-    val contentColor = if (isMissedCall) MayasTheme.GlowRed else textColor
+    val contentColor = if (isMissedCall) MayasTheme.Error else textColor
 
     Box(
         modifier = modifier
@@ -613,6 +613,7 @@ fun ChatScreen(
     val textSecondaryColor = MayasTheme.TextSecondary
     val bubbleMineColor = MayasTheme.BubbleMine
     val bubbleOtherColor = MayasTheme.BubbleOther
+    val bubbleMineTextColor = contrastingContentColor(bubbleMineColor)
     val accentColor = MayasTheme.Accent
 
     val fontSize = authVM.fontSize
@@ -620,11 +621,16 @@ fun ChatScreen(
     val chatTheme = chatVM.chatTheme
     val userWallpaper = authVM.userData["wallpaper"] ?: "default"
 
-    val overWallpaperColor = remember(userWallpaper, textPrimaryColor) {
-        if (userWallpaper != "default" && userWallpaper != "none") Color.White else textPrimaryColor
-    }
-    val overWallpaperSecondaryColor = remember(userWallpaper, textSecondaryColor) {
-        if (userWallpaper != "default" && userWallpaper != "none") Color.White.copy(0.7f) else textSecondaryColor
+    // Only the built-in dark wallpapers use light foreground text. Unknown/custom
+    // wallpaper IDs fall back to the active Mayas text palette instead of white.
+    val wallpaperUsesLightText = userWallpaper in setOf(
+        "dark_mesh", "abstract_blue", "geometric", "stars"
+    )
+    val overWallpaperColor = if (wallpaperUsesLightText) Color.White else textPrimaryColor
+    val overWallpaperSecondaryColor = if (wallpaperUsesLightText) {
+        Color.White.copy(alpha = 0.7f)
+    } else {
+        textSecondaryColor
     }
 
     val purpleGradient = MayasTheme.PurpleGradient
@@ -719,12 +725,13 @@ fun ChatScreen(
     var replyMessage by remember { mutableStateOf<Message?>(null) }
     var editingMessage by remember { mutableStateOf<Message?>(null) }
     var meshInfoMessageId by remember(chatId) { mutableStateOf<String?>(null) }
+    var preferMeshTransport by remember(chatId) { mutableStateOf(false) }
     val meshPartnerUid = chatVM.partnerUid
     val meshModeEligible = !chatVM.isGroupChat && chatVM.chatType == "DIRECT" &&
             meshPartnerUid.isNotBlank() && !chatVM.isDirectMessageBlocked
     val meshPeerAvailable = meshModeEligible && meshState.isActive &&
             meshState.peers.any { it.mayasUid == meshPartnerUid && it.identityVerified }
-    val sendViaMesh = meshPeerAvailable && !meshState.hasInternet && editingMessage == null
+    val sendViaMesh = meshPeerAvailable && (!meshState.hasInternet || preferMeshTransport) && editingMessage == null
     meshInfoMessageId?.let { shownId ->
         val info = meshState.messages.firstOrNull { "mesh:${it.id}" == shownId }
         if (info != null) {
@@ -1429,7 +1436,16 @@ fun ChatScreen(
                                 if (meshPeerAvailable) {
                                     IconButton(
                                         onClick = {
-                                            Toast.makeText(context, R.string.mesh_peer_nearby, Toast.LENGTH_LONG).show()
+                                            if (!meshState.hasInternet) {
+                                                Toast.makeText(context, R.string.mesh_peer_nearby, Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                preferMeshTransport = !preferMeshTransport
+                                                Toast.makeText(
+                                                    context,
+                                                    if (preferMeshTransport) R.string.mesh_transport_manual_enabled else R.string.mesh_transport_manual_disabled,
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
                                         }
                                     ) {
                                         Icon(
@@ -1563,7 +1579,7 @@ fun ChatScreen(
                                         Icons.Default.PushPin,
                                         null,
                                         modifier = Modifier.size(16.dp),
-                                        tint = MayasTheme.GlowBlue
+                                        tint = MayasTheme.Accent
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -1572,7 +1588,7 @@ fun ChatScreen(
                                                 stringResource(R.string.pinned_count_label, pinnedIndex + 1, pinnedMessages.size)
                                             else stringResource(R.string.pinned_message),
                                             fontSize = 12.sp,
-                                            color = MayasTheme.GlowBlue,
+                                            color = MayasTheme.Accent,
                                             fontWeight = FontWeight.Bold,
                                             modifier = if (pinnedMessages.size > 1) {
                                                 Modifier.clickable { showPinnedList = true }
@@ -1994,7 +2010,7 @@ fun ChatScreen(
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.Reply,
                                                     contentDescription = null,
-                                                    tint = MayasTheme.GlowPurple
+                                                    tint = MayasTheme.Accent
                                                 )
                                             }
                                         }
@@ -2015,7 +2031,7 @@ fun ChatScreen(
                                                             .padding(bottom = 4.dp, end = 8.dp)
                                                             .size(32.dp)
                                                             .clip(CircleShape)
-                                                            .background(MayasTheme.GlowPurple.copy(alpha = 0.2f)),
+                                                            .background(MayasTheme.Accent.copy(alpha = 0.2f)),
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         if (isChannelPost && chatVM.partnerUseCustomAvatar && !chatVM.partnerAvatarUrl.isNullOrBlank()) {
@@ -2100,7 +2116,7 @@ fun ChatScreen(
                                                                         text = if (isChannelPost) chatVM.partnerName else msg.senderName.orEmpty(),
                                                                         fontSize = 13.sp,
                                                                         fontWeight = FontWeight.Bold,
-                                                                        color = if (msg.isPremium && !isChannelPost) MayasTheme.GlowGold else MayasTheme.GlowPurple
+                                                                        color = if (msg.isPremium && !isChannelPost) MayasTheme.GlowGold else MayasTheme.Accent
                                                                     )
                                                                     if (msg.isPremium && !isChannelPost) {
                                                                         Spacer(Modifier.width(4.dp))
@@ -2137,7 +2153,7 @@ fun ChatScreen(
                                                                     Icon(
                                                                         Icons.Outlined.Bookmark,
                                                                         null,
-                                                                        tint = (if (isMe) Color.White else MayasTheme.GlowPurple).copy(alpha = 0.7f),
+                                                                        tint = (if (isMe) bubbleMineTextColor else MayasTheme.Accent).copy(alpha = 0.7f),
                                                                         modifier = Modifier.size(12.dp)
                                                                     )
                                                                     Spacer(Modifier.width(4.dp))
@@ -2145,7 +2161,7 @@ fun ChatScreen(
                                                                         stringResource(R.string.forwarded_from, msg.forwardedFromName ?: ""),
                                                                         fontSize = 11.sp,
                                                                         fontWeight = FontWeight.Medium,
-                                                                        color = (if (isMe) Color.White else MayasTheme.GlowPurple).copy(alpha = 0.7f)
+                                                                        color = (if (isMe) bubbleMineTextColor else MayasTheme.Accent).copy(alpha = 0.7f)
                                                                     )
                                                                 }
                                                             }
@@ -2166,7 +2182,7 @@ fun ChatScreen(
                                                                     Box(
                                                                         modifier = Modifier.width(3.dp)
                                                                             .height(26.dp)
-                                                                            .background(MayasTheme.GlowPurple)
+                                                                            .background(MayasTheme.Accent)
                                                                     )
                                                                     Spacer(Modifier.width(8.dp))
                                                                     Column {
@@ -2174,7 +2190,7 @@ fun ChatScreen(
                                                                             msg.replyToName.orEmpty(),
                                                                             fontSize = 11.sp,
                                                                             fontWeight = FontWeight.Bold,
-                                                                            color = MayasTheme.GlowPurple
+                                                                            color = MayasTheme.Accent
                                                                         )
                                                                         MayasText(
                                                                             msg.replyToText.orEmpty(),
@@ -2242,7 +2258,7 @@ fun ChatScreen(
                                                                     url = msg.voiceUrl,
                                                                     duration = msg.voiceDuration,
                                                                     isMe = isMe,
-                                                                    accentColor = if (isMe) Color.White else MayasTheme.GlowPurple,
+                                                                    accentColor = if (isMe) bubbleMineTextColor else MayasTheme.Accent,
                                                                     isPlaying = chatVM.playingUrl == msg.voiceUrl && chatVM.isVoicePlaying,
                                                                     progress = if (chatVM.playingUrl == msg.voiceUrl) chatVM.voiceProgress else 0f,
                                                                     onPlayPause = { chatVM.playVoice(msg.voiceUrl.orEmpty()) }
@@ -2256,7 +2272,7 @@ fun ChatScreen(
                                                                     MessageStyle.GOLD -> Color(0xFF5D4037)
                                                                     MessageStyle.FOREST, MessageStyle.SUNSET, MessageStyle.MIDNIGHT -> Color.White
                                                                     null -> {
-                                                                        if (isMe) Color.White
+                                                                        if (isMe) bubbleMineTextColor
                                                                         else textPrimaryColor
                                                                     }
                                                                     else -> customShopItem?.let { ShopConstants.textColorFor(it) }
@@ -2351,7 +2367,7 @@ fun ChatScreen(
                                                                     MessageStyle.FOREST, MessageStyle.SUNSET -> Color.White.copy(alpha = 0.7f)
                                                                     MessageStyle.MIDNIGHT -> Color.White.copy(alpha = 0.6f)
                                                                     null -> {
-                                                                        if (isMe) Color.White.copy(alpha = 0.7f)
+                                                                        if (isMe) bubbleMineTextColor.copy(alpha = 0.7f)
                                                                         else timeColor
                                                                     }
                                                                     else -> (customShopItem?.let { ShopConstants.textColorFor(it) }
@@ -2486,7 +2502,7 @@ fun ChatScreen(
                                                                             tint = when {
                                                                                 msg.status == -1 -> MayasTheme.ErrorRed
                                                                                 messageStyle != null -> secondaryTextColor
-                                                                                msg.status == 2 -> MayasTheme.GlowSky
+                                                                                msg.status == 2 -> MayasTheme.Accent
                                                                                 else -> textSecondaryColor
                                                                             },
                                                                             modifier = Modifier.size(15.dp)
@@ -2497,7 +2513,7 @@ fun ChatScreen(
                                                         }
                                                     }
                                                     if (msg.reactions.isNotEmpty()) {
-                                                        val chipsSecondary = FrameStyles.registry[messageStyle]?.textColor?.copy(alpha = 0.6f) ?: if (isMe) Color.White.copy(alpha = 0.7f) else timeColor
+                                                        val chipsSecondary = FrameStyles.registry[messageStyle]?.textColor?.copy(alpha = 0.6f) ?: if (isMe) bubbleMineTextColor.copy(alpha = 0.7f) else timeColor
                                                         MessageReactionChips(
                                                             message = msg,
                                                             myUid = myUid,
@@ -2520,7 +2536,7 @@ fun ChatScreen(
                                                 bounds = bubbleBounds[msg.id],
                                                 isMine = isMe,
                                                 surfaceColor = surfaceColor,
-                                                accent = MayasTheme.GlowPurple,
+                                                accent = MayasTheme.Accent,
                                                 selectedReactions = msg.reactionsOf(myUid),
                                                 topInsetPx = overlayTopInsetPx,
                                                 bottomInsetPx = overlayBottomInsetPx,
@@ -2802,7 +2818,7 @@ fun ChatScreen(
                                         Text(
                                             text = replyName,
                                             fontSize = 11.sp,
-                                            color = MayasTheme.GlowPurple,
+                                            color = MayasTheme.Accent,
                                             fontWeight = FontWeight.Bold
                                         )
                                         MayasText(
@@ -2848,14 +2864,14 @@ fun ChatScreen(
                                     Icons.Outlined.Edit,
                                     null,
                                     modifier = Modifier.size(16.dp),
-                                    tint = MayasTheme.GlowPurple
+                                    tint = MayasTheme.Accent
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = stringResource(R.string.edit_action),
                                         fontSize = 11.sp,
-                                        color = MayasTheme.GlowPurple,
+                                        color = MayasTheme.Accent,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
@@ -2980,7 +2996,7 @@ fun ChatScreen(
                                                     unfocusedContainerColor = chatBackground.copy(alpha = 0.5f),
                                                     focusedTextColor = textPrimaryColor,
                                                     unfocusedTextColor = textPrimaryColor,
-                                                    cursorColor = MayasTheme.GlowPurple
+                                                    cursorColor = MayasTheme.Accent
                                                 )
                                             )
 
@@ -3083,7 +3099,7 @@ fun ChatScreen(
                                                     Box(
                                                         modifier = Modifier
                                                             .clip(CircleShape)
-                                                            .background(MayasTheme.GlowBlue)
+                                                            .background(MayasTheme.Accent)
                                                             .combinedClickable(
                                                                 onClick = { if (input.isNotBlank()) doSend(silent = false) },
                                                                 onLongClick = {
@@ -3101,7 +3117,7 @@ fun ChatScreen(
                                                         Icon(
                                                             Icons.AutoMirrored.Filled.Send,
                                                             null,
-                                                            tint = Color.White
+                                                            tint = MayasTheme.OnAccent
                                                         )
                                                     }
 
@@ -3267,7 +3283,7 @@ fun ChatScreen(
                             placeholder = { Text(stringResource(R.string.report_reason_hint)) },
                             shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MayasTheme.GlowPurple,
+                                focusedBorderColor = MayasTheme.Accent,
                                 unfocusedBorderColor = textSecondaryColor,
                                 focusedTextColor = textPrimaryColor,
                                 unfocusedTextColor = textPrimaryColor
@@ -3285,7 +3301,7 @@ fun ChatScreen(
                                 reportText = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.GlowPurple)
+                        colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent)
                     ) { Text(stringResource(com.dan1eidtj.mayas.ui.R.string.send)) }
                 },
                 dismissButton = {
@@ -3316,7 +3332,7 @@ fun ChatScreen(
                                 Toast.makeText(context, chatClearedText, Toast.LENGTH_SHORT).show()
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed)
+                        colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed, contentColor = MayasTheme.OnError)
                     ) { Text(stringResource(R.string.clear)) }
                 },
                 dismissButton = {
@@ -3617,7 +3633,7 @@ fun ChatScreen(
                     containerColor = surfaceColor,
                     textColor = textPrimaryColor,
                     secondaryColor = textSecondaryColor,
-                    accent = MayasTheme.GlowPurple,
+                    accent = MayasTheme.Accent,
                     onDismiss = { reactorsFor = null }
                 )
             }
@@ -3676,7 +3692,7 @@ fun BlockUserConfirmDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed)
+                colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.ErrorRed, contentColor = MayasTheme.OnError)
             ) { Text(stringResource(R.string.block_user)) }
         },
         dismissButton = {
@@ -3733,7 +3749,7 @@ fun PinnedMessagesSheet(
                         Icon(
                             Icons.Default.PushPin, null,
                             modifier = Modifier.size(16.dp),
-                            tint = MayasTheme.GlowBlue
+                            tint = MayasTheme.Accent
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -3741,7 +3757,7 @@ fun PinnedMessagesSheet(
                                 Text(
                                     pinned.senderName,
                                     fontSize = 12.sp,
-                                    color = MayasTheme.GlowBlue,
+                                    color = MayasTheme.Accent,
                                     fontWeight = FontWeight.Medium
                                 )
                             }

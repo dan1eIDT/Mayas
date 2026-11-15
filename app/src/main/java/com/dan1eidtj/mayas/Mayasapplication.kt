@@ -107,10 +107,12 @@ class MayasApplication : MultiDexApplication(), CallManagerProvider {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 CallUiVisibility.setAppForeground(true)
+                com.dan1eidtj.mayas.mesh.MeshManager.onAppForegroundChanged(true)
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 CallUiVisibility.setAppForeground(false)
+                com.dan1eidtj.mayas.mesh.MeshManager.onAppForegroundChanged(false)
             }
         })
     }

@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.runtime.remember
 import com.dan1eidtj.mayas.core_ui.ui.components.UserAvatarView
@@ -270,7 +271,7 @@ private fun CallActionButton(
         contentAlignment = Alignment.Center
     ) {
         IconButton(onClick = onClick) {
-            Icon(imageVector = icon, contentDescription = contentDescription, tint = Color.White)
+            Icon(imageVector = icon, contentDescription = contentDescription, tint = contrastingContentColor(backgroundColor))
         }
     }
 }
@@ -283,7 +284,7 @@ private fun CallToggleButton(
     onClick: () -> Unit
 ) {
     val background = if (isActive) MayasTheme.Accent else MayasTheme.SurfaceVariant.copy(alpha = 0.5f)
-    val tint = if (isActive) Color.White else MayasTheme.TextPrimary
+    val tint = if (isActive) MayasTheme.OnAccent else MayasTheme.TextPrimary
 
     Box(
         modifier = Modifier
