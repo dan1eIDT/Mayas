@@ -495,6 +495,8 @@
     <string name="my_channel_tag_put_on">Носить</string>
     <string name="my_channel_tag_take_off">Снять</string>
     <string name="my_channel_tags_empty">Пока нет доступных тегов. Подпишись на канал, у которого настроен тег.</string>
+    <string name="tag_picker_none">Без тега</string>
+    <string name="tag_picker_preview">Так тебя увидят другие</string>
 
 
     <string name="shop_new_badge">NEW</string>
@@ -507,4 +509,61 @@
     <string name="shop_confirm_buy">Купить</string>
     <string name="shop_not_enough_coins">Не хватает монет: нужно ещё %1$s 🪙</string>
     <string name="notmayas_active_forever">Активна бессрочно</string>
+    <string name="shop_builtin_tabs_title">Встроенные вкладки магазина</string>
+    <string name="shop_builtin_tabs_description">Выключи ненужные разделы. В магазине останутся только включённые категории.</string>
+    <string name="shop_no_visible_categories">Сейчас нет доступных разделов магазина.</string>
+    <string name="shop_collections_admin_tab">Коллекции</string>
+    <string name="shop_collections_admin_title">Коллекции магазина</string>
+    <string name="shop_collections_admin_description">Создавай тематические подборки товаров. Укажи ID товаров через запятую.</string>
+    <string name="shop_collection_title_label">Название коллекции</string>
+    <string name="shop_collection_description_label">Описание</string>
+    <string name="shop_collection_icon_label">Эмодзи / иконка</string>
+    <string name="shop_collection_item_ids_hint">ID товаров через запятую</string>
+    <string name="shop_collection_item_ids_support">В витрине отобразятся только существующие товары из списка.</string>
+    <string name="shop_collection_delete_title">Удалить коллекцию?</string>
+    <string name="shop_collections_count">Коллекции: %1$d</string>
+    <string name="shop_collection_item_count">Товаров: %1$d</string>
+    <string name="shop_collection_empty">В этой подборке пока нет доступных товаров.</string>
+    <string name="purchased_item_short">Куплено</string>
+    <string name="buy">Купить</string>
+    <string name="saving">Сохранение…</string>
+    <string name="shop_menu_title">Меню магазина</string>
+    <string name="shop_page_featured">Рекомендуемое</string>
+    <string name="shop_page_all_items">Все предметы</string>
+    <string name="shop_wishlist_title">Вишлист</string>
+    <string name="shop_wishlist_empty_title">Ещё ни одного сердечка 💔</string>
+    <string name="shop_wishlist_empty_desc">Отмечайте сердечком понравившиеся предметы в магазине, чтобы добавить их сюда.</string>
+    <string name="shop_wishlist_add">Добавить в вишлист</string>
+    <string name="shop_wishlist_remove">Убрать из вишлиста</string>
+    <string name="shop_recommended_for_you">Рекомендуемые предметы для вас</string>
+    <string name="shop_show_all_items">Показать все предметы</string>
+    <string name="shop_see_all">Показать все</string>
+    <string name="shop_balance_title">Ваш баланс</string>
+    <string name="shop_earn_title">Заработать монеты</string>
+    <string name="shop_open_shop">Магазин</string>
+    <string name="shop_bundle_items_count">Предметов в наборе: %1$d</string>
+    <string name="shop_buy_for">Купить за %1$s 🪙</string>
+    <string name="shop_not_enough_short">Не хватает %1$s 🪙</string>
+    <string name="shop_daily_deals_title">Скидки дня</string>
+    <string name="shop_deals_reset_in">Обновление через %1$d ч %2$d мин</string>
+    <string name="shop_discount_badge">−%1$d%%</string>
+    <string name="shop_type_other">Предмет</string>
+    <string name="shop_sample_incoming">Выглядит круто!</string>
+    <string name="animated_avatar_label">Анимированный аватар</string>
+    <string name="animated_banner_label">Анимированный баннер</string>
+    <string name="animated_plus_hint">GIF, WebP или видео · НеМаяс+</string>
+    <string name="animated_plus_required">Анимированные аватары и баннеры доступны только с НеМаяс+</string>
+    <string name="animated_error_unreadable">Не удалось прочитать файл</string>
+    <string name="animated_error_not_animated">Выберите анимированный GIF, WebP или видео MP4</string>
+    <string name="animated_error_too_large">Файл слишком большой. GIF и WebP: аватар до 5 МБ, баннер до 8 МБ. Видео: до 8 и 15 МБ</string>
+    <string name="animated_error_dimensions">Слишком большое разрешение. GIF и WebP: до 1024 и 2048 px. Видео: до 1080 и 1920 px</string>
+    <string name="animated_upload_failed">Не удалось загрузить анимацию</string>
+    <string name="animated_error_too_long">Видео слишком длинное. Аватар — до 10 сек, баннер — до 15 сек</string>
+    <string name="shop_collection_label">Коллекция</string>
+    <string name="shop_collections_label">Коллекции</string>
+
+    <string name="imported_with_collections_summary">Импорт: %1$d предм., пропущено %2$d, коллекций: %3$d</string>
+    <string name="item_collections_label">Коллекции</string>
+
+    <string name="shop_collection_items_count">Предметов в коллекции: %1$d</string>
 </resources>

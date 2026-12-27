@@ -4,20 +4,27 @@ package com.dan1eidtj.mayas.feature
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import com.dan1eidtj.data.BackendApi
+import com.dan1eidtj.mayas.net.getServerOrCache
+import com.dan1eidtj.mayas.net.getServerWithin
 import com.dan1eidtj.mayas.db.OutboxEntity
 import com.dan1eidtj.mayas.db.OutboxStore
 import com.dan1eidtj.mayas.storage.B2MediaClient
 import com.dan1eidtj.mayas.storage.MediaFileCache
 import com.dan1eidtj.mayas.storage.MediaKind
 import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.dan1eidtj.mayas.crypto.ChatEncryptionMode
+import com.dan1eidtj.mayas.crypto.ChatEncryptionPolicy
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -29,6 +36,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 object OutboxManager {
 
@@ -69,6 +77,9 @@ object OutboxManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+    private val retryScheduled = AtomicBoolean(false)
+    @Volatile
+    private var lastNetworkKick = 0L
     private var started = false
     private var appContext: Context? = null
 
@@ -81,7 +92,13 @@ object OutboxManager {
         try {
             val manager = app.getSystemService(ConnectivityManager::class.java)
             manager?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
+
+
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
+                    val now = System.currentTimeMillis()
+                    if (now - lastNetworkKick < 2_000L) return
+                    lastNetworkKick = now
                     process()
                 }
             })
@@ -186,7 +203,7 @@ object OutboxManager {
                 store.setState(item.id, OutboxEntity.STATE_SENDING, item.attempts)
                 try {
                     Log.d(TAG, "Отправка ${item.kind} ${item.id}, чат ${item.chatId}")
-                    deliver(context, uid, item)
+                    deliver(context, uid, item, store)
                     Log.d(TAG, "Отправлено ${item.kind} ${item.id}")
                     store.delete(item.id)
                     deleteFiles(item)
@@ -198,14 +215,17 @@ object OutboxManager {
                     store.setError(item.id, e.message ?: "Отправка запрещена блокировкой")
                     store.setState(item.id, OutboxEntity.STATE_FAILED, item.attempts)
                 } catch (e: Exception) {
-                    val offline = e is IOException || e is FirebaseNetworkException || e.cause is IOException
-                    Log.e(TAG, "Не удалось отправить ${item.kind} ${item.id}, offline=$offline", e)
+                    val attempts = item.attempts + 1
+                    val transient = isTransientFailure(e)
+                    Log.e(TAG, "Не удалось отправить ${item.kind} ${item.id}, transient=$transient", e)
                     store.setError(item.id, "${e.javaClass.simpleName}: ${e.message.orEmpty().take(200)}")
-                    if (offline) {
-                        store.setState(item.id, OutboxEntity.STATE_PENDING, item.attempts)
+                    if (transient) {
+
+
+                        store.setState(item.id, OutboxEntity.STATE_PENDING, attempts)
+                        scheduleRetry(context, attempts)
                         return
                     }
-                    val attempts = item.attempts + 1
                     store.setState(
                         item.id,
                         if (attempts >= MAX_ATTEMPTS) OutboxEntity.STATE_FAILED else OutboxEntity.STATE_PENDING,
@@ -216,38 +236,120 @@ object OutboxManager {
         }
     }
 
+    private fun isTransientFailure(error: Throwable): Boolean {
+        val visited = HashSet<Throwable>()
+        var current: Throwable? = error
+        while (current != null && visited.add(current)) {
+            when (current) {
+                is IOException, is FirebaseNetworkException -> return true
+                is FirebaseFirestoreException -> when (current.code) {
+                    FirebaseFirestoreException.Code.UNAVAILABLE,
+                    FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+                    FirebaseFirestoreException.Code.ABORTED,
+                    FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> return true
+                    else -> Unit
+                }
+            }
+            current = current.cause
+        }
+        return false
+    }
+
+    private fun scheduleRetry(context: Context, attempts: Int) {
+        if (!retryScheduled.compareAndSet(false, true)) return
+        val exponent = (attempts - 1).coerceIn(0, 6)
+        val cap = (1_000L shl exponent).coerceAtMost(60_000L)
+
+        val delayMs = kotlin.random.Random.nextLong(cap / 2, cap + 1)
+        scope.launch {
+            delay(delayMs)
+            retryScheduled.set(false)
+            runQueue(context)
+        }
+    }
+
     private fun jsonToValue(value: Any?): Any? = when (value) {
         is JSONArray -> List(value.length()) { jsonToValue(value.get(it)) }
         JSONObject.NULL -> null
         else -> value
     }
 
-    private suspend fun deliver(context: Context, uid: String, item: OutboxEntity) {
+
+    private suspend fun deliver(context: Context, uid: String, item: OutboxEntity, store: OutboxStore) {
         val db = FirebaseFirestore.getInstance()
         val chatRef = db.collection("chats").document(item.chatId)
 
-        // Avoid uploading content if a direct-chat block is already present.
+
+        val initialChatSnapshot = chatRef.getServerWithin()
+        check(initialChatSnapshot.exists()) { "Чат не найден" }
+
+
+
+        val messageRef = chatRef.collection("messages").document("outbox_${item.id}")
+        val previouslyCommitted = messageRef.getServerWithin()
+        if (previouslyCommitted.exists()) {
+            check(previouslyCommitted.getString("senderId") == uid) {
+                "Идентификатор очереди уже занят чужим сообщением"
+            }
+            return
+        }
+
+        check(
+            ChatEncryptionPolicy.allowsLegacyWriteForChat(
+                ChatEncryptionMode.fromFirestore(initialChatSnapshot.data ?: emptyMap()),
+                initialChatSnapshot.getString("type")
+            )
+        ) {
+            "Отправка недоступна в этом чате"
+        }
+
+
         if (!DirectMessagePolicy.canSendNow(db, chatRef, uid)) {
             throw BlockedDirectMessageException()
         }
 
         val client = B2MediaClient()
         val filesArray = JSONArray(item.filesJson)
+        check(filesArray.length() > 0) { "В очереди нет файлов для загрузки" }
         val keys = mutableListOf<String>()
 
         for (i in 0 until filesArray.length()) {
             val entry = filesArray.getJSONObject(i)
             val file = File(entry.getString("path"))
-            if (!file.exists()) throw IllegalStateException("Файл очереди не найден: ${file.name}")
-            val prefix = if (entry.isNull("namePrefix")) null else entry.getString("namePrefix")
-            val key = client.uploadFile(
-                kind = MediaKind.valueOf(entry.getString("storageKind")),
-                file = file,
-                contentType = entry.getString("contentType"),
-                extension = entry.getString("extension"),
-                namePrefix = prefix
-            )
-            MediaFileCache.storeLocalCopy(context, key, file)
+            val storageKind = MediaKind.valueOf(entry.getString("storageKind"))
+            val expectedKeyPrefix = "${storageKind.prefix}/$uid/"
+            val savedKey = entry.optString("uploadedKey").takeIf { it.isNotBlank() }
+
+            val key = if (savedKey != null) {
+                check(savedKey.startsWith(expectedKeyPrefix)) {
+                    "Ключ загруженного файла не принадлежит текущему аккаунту"
+                }
+                savedKey
+            } else {
+                if (!file.exists()) throw IllegalStateException("Файл очереди не найден: ${file.name}")
+                val prefix = if (entry.isNull("namePrefix")) null else entry.getString("namePrefix")
+                val uploadedKey = client.uploadFile(
+                    kind = storageKind,
+                    file = file,
+                    contentType = entry.getString("contentType"),
+                    extension = entry.getString("extension"),
+                    ownerId = uid,
+                    namePrefix = prefix,
+                    stableFileId = "outbox_${item.id}_$i"
+                )
+                check(uploadedKey.startsWith(expectedKeyPrefix)) {
+                    "B2 вернул ключ файла вне каталога текущего аккаунта"
+                }
+
+
+                entry.put("uploadedKey", uploadedKey)
+                store.updateFilesJson(item.id, filesArray.toString())
+                uploadedKey
+            }
+
+            if (file.exists()) {
+                MediaFileCache.storeLocalCopy(context, key, file)
+            }
             keys.add(key)
         }
 
@@ -264,62 +366,41 @@ object OutboxManager {
         data["timestamp"] = FieldValue.serverTimestamp()
         data["readBy"] = listOf(uid)
 
-        // A deterministic document ID makes retries idempotent if a commit succeeds on
-        // the server but the acknowledgement times out on the client.
-        val messageRef = chatRef.collection("messages").document("outbox_${item.id}")
-        val result = withTimeoutOrNull(COMMIT_TIMEOUT_MS) {
-            db.runTransaction { transaction ->
-                val chatSnapshot = transaction.get(chatRef)
-                val existingMessage = transaction.get(messageRef)
-                if (!chatSnapshot.exists()) {
-                    return@runTransaction DeliveryResult(DELIVERY_BLOCKED, null)
-                }
-                val directPeerUid = DirectMessagePolicy.peerUid(chatSnapshot, uid)
-                if (existingMessage.exists()) {
-                    return@runTransaction DeliveryResult(DELIVERY_ALREADY_EXISTS, directPeerUid)
-                }
-                if (!DirectMessagePolicy.canSendInTransaction(transaction, db, chatSnapshot, uid)) {
-                    return@runTransaction DeliveryResult(DELIVERY_BLOCKED, null)
-                }
 
-                transaction.set(messageRef, data)
-                transaction.update(
-                    chatRef,
-                    mapOf(
-                        "lastMessage" to item.previewText,
-                        "lastSenderId" to uid,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                if (directPeerUid != null) {
-                    transaction.update(chatRef, "unreadCount_$directPeerUid", FieldValue.increment(1))
-                }
-                DeliveryResult(DELIVERY_CREATED, directPeerUid)
-            }.await()
+
+        val result = withTimeoutOrNull(COMMIT_TIMEOUT_MS) {
+            val latestChat = chatRef.getServerWithin()
+            if (!latestChat.exists() || !DirectMessagePolicy.canSendNow(db, chatRef, uid)) {
+                throw BlockedDirectMessageException()
+            }
+            BackendApi.sendCloudChatMessage(item.chatId, messageRef.id, data)
+            true
         } ?: throw IOException("Истекло время ожидания подтверждения отправки сообщения")
 
-        if (result.status == DELIVERY_BLOCKED) throw BlockedDirectMessageException()
-        if (result.status == DELIVERY_CREATED || result.status == DELIVERY_ALREADY_EXISTS) {
+        if (result) {
             runCatching { BackendApi.recordMessageSent(item.chatId, messageRef.id) }
                 .onFailure { Log.w(TAG, "Не удалось записать серверную статистику сообщения", it) }
         }
-        if ((result.status == DELIVERY_CREATED || result.status == DELIVERY_ALREADY_EXISTS) && result.directPeerUid != null) {
+        val directPeerUid = DirectMessagePolicy.peerUid(chatRef.getServerWithin(), uid)
+        if (directPeerUid != null) {
             try {
-                val token = db.collection("users").document(result.directPeerUid).get().await().getString("fcmToken")
+                val token = db.collection("users").document(directPeerUid).get().await().getString("fcmToken")
                 if (token != null) {
                     BackendApi.notify(
                         chatId = item.chatId,
                         senderId = uid,
-                        receiverUid = result.directPeerUid,
+                        receiverUid = directPeerUid,
                         token = token,
                         senderName = data["senderName"] as? String ?: "",
-                        text = item.previewText,
-                        silent = false
+                        text = "Новое сообщение",
+                        silent = false,
+                        messageId = messageRef.id
                     )
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Не удалось отправить пуш", e)
             }
         }
+
     }
 }

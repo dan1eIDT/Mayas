@@ -97,4 +97,26 @@
     <string name="auth_account_limit_reached">Account limit reached. Remove one to add another</string>
     <string name="error_reauthentication_required">Please sign in to your account again</string>
     <string name="error_reauthentication_email_missing">This account has no email for reauthentication</string>
+    <string name="phone_setup_title">Verify your phone number</string>
+    <string name="phone_setup_description">A phone number is required to use Mayas. Enter it in international format and we will send an SMS code.</string>
+    <string name="phone_setup_number">Phone number</string>
+    <string name="phone_setup_code">SMS code</string>
+    <string name="phone_setup_send">Get code</string>
+    <string name="phone_setup_confirm">Confirm</string>
+    <string name="phone_setup_resend">Resend code</string>
+    <string name="phone_setup_resend_in">Resend in %1$d s</string>
+    <string name="phone_setup_cancel">Cancel</string>
+    <string name="phone_setup_logout">Log out</string>
+    <string name="phone_setup_invalid_number">Check the phone number</string>
+    <string name="phone_setup_invalid_code">Wrong or expired code</string>
+    <string name="phone_setup_taken">This number is linked to another account</string>
+    <string name="phone_setup_too_many">Too many attempts. Try again later</string>
+    <string name="phone_setup_offline">No network connection</string>
+    <string name="phone_setup_relogin">Log out, sign in again and retry</string>
+    <string name="phone_setup_failed">Could not verify the number.</string>
+    <string name="phone_setup_cannot_remove">The phone number cannot be removed</string>
+    <string name="phone_setup_title_simple">Add your phone number</string>
+    <string name="phone_setup_description_simple">A phone number is required to use Mayas. Enter it in international format.</string>
+    <string name="phone_setup_save">Save</string>
+    <string name="phone_setup_warning">Enter your real number: ownership checks are coming soon.</string>
 </resources>

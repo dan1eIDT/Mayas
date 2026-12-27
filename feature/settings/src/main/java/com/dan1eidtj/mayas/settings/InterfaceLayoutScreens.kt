@@ -31,9 +31,9 @@ import com.dan1eidtj.mayas.core.ui.theme.HomeScreenLayoutPrefs
 import com.dan1eidtj.mayas.core.ui.theme.SidebarLayoutPrefs
 
 
-// ---------------------------------------------------------------------------
-// Общие мелкие компоненты
-// ---------------------------------------------------------------------------
+
+
+
 
 @Composable
 private fun LayoutSectionLabel(text: String) {
@@ -145,9 +145,9 @@ private fun DpiSyncNote() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Превью главного экрана (пример)
-// ---------------------------------------------------------------------------
+
+
+
 
 @Composable
 private fun HomeScreenPreview(prefs: HomeScreenLayoutPrefs) {
@@ -250,9 +250,9 @@ private fun HomeScreenPreview(prefs: HomeScreenLayoutPrefs) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Экран: Настройка главного экрана
-// ---------------------------------------------------------------------------
+
+
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -429,9 +429,9 @@ fun HomeScreenLayoutScreen(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Превью боковой панели (пример)
-// ---------------------------------------------------------------------------
+
+
+
 
 @Composable
 private fun SidebarPreview(prefs: SidebarLayoutPrefs) {
@@ -531,9 +531,9 @@ private fun SidebarPreview(prefs: SidebarLayoutPrefs) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Экран: Настройка боковой панели
-// ---------------------------------------------------------------------------
+
+
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

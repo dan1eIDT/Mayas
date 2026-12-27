@@ -1,8 +1,11 @@
 package com.dan1eidtj.data.cache
 
 import android.content.Context
+import android.os.Build
 import coil.Coil
 import coil.ImageLoader
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +43,13 @@ object ImageCacheManager {
                     }
 
 
+                    .components {
+                        if (Build.VERSION.SDK_INT >= 28) {
+                            add(ImageDecoderDecoder.Factory())
+                        } else {
+                            add(GifDecoder.Factory())
+                        }
+                    }
                     .respectCacheHeaders(false)
                     .build()
                     .also {

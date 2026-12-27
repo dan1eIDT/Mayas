@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,10 +78,12 @@ fun AttachmentSheet(
     contentColor: Color,
     onPickGallery: () -> Unit,
     onRecordVideoMessage: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onCreatePoll: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val actions = listOf(
+    val actions = listOfNotNull(
+        onCreatePoll?.let { AttachmentAction(Icons.Filled.BarChart, R.string.poll_new, Color(0xFF8B5CF6), it) },
         AttachmentAction(Icons.Filled.PhotoLibrary, R.string.attach_gallery, Color(0xFF3D9BE9), onPickGallery),
         AttachmentAction(Icons.Filled.Videocam, R.string.attach_video_message, Color(0xFFFF6B6B), onRecordVideoMessage)
     )

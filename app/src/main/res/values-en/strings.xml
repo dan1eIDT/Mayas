@@ -29,4 +29,8 @@
     <string name="phone_required_blocked_desc">Starting December 1, 2026, a linked phone number is required to use Mayas. Add your number in your profile to continue using the app.</string>
     <string name="phone_required_add_action">Add number</string>
     <string name="phone_required_later_action">Later</string>
+    <string name="connection_channel_name">Persistent connection</string>
+    <string name="connection_channel_desc">A quiet notification while the app keeps its server connection for instant messages</string>
+    <string name="connection_notification_title">Mayas is connected</string>
+    <string name="connection_notification_text">Messages arrive instantly</string>
 </resources>

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dan1eidtj.data.BackendApi
+import com.dan1eidtj.chat.R
 import com.dan1eidtj.mayas.storage.B2MediaClient
 import com.dan1eidtj.mayas.storage.MediaFileCache
 import java.io.File
@@ -23,6 +24,8 @@ import com.dan1eidtj.mayas.core_ui.ui.components.MessageEffects
 import com.dan1eidtj.mayas.db.ChatRepository
 import com.dan1eidtj.mayas.db.OutboxEntity
 import com.dan1eidtj.mayas.db.OutboxStore
+import com.dan1eidtj.mayas.crypto.ChatEncryptionMode
+import com.dan1eidtj.mayas.crypto.ChatEncryptionPolicy
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.DocumentSnapshot
@@ -33,6 +36,14 @@ import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
 import com.google.firebase.firestore.SetOptions
+import com.dan1eidtj.mayas.net.getServerOrCache
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import com.dan1eidtj.mayas.net.RealtimeCache
+import com.dan1eidtj.mayas.net.RealtimeClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +94,8 @@ data class Message(
     val forwardedFromName: String? = null,
 
     val viewedBy: List<String> = emptyList(),
+    val commentCount: Int = 0,
+    val pollVotes: Map<String, Long> = emptyMap(),
 
 
 
@@ -93,9 +106,9 @@ data class Message(
     @get:PropertyName("isSilent")
     val isSilent: Boolean = false,
 
-    // Заполняется только для локальных сообщений Mesh; обычные сообщения Firestore оставляют поле пустым.
+
     val transport: String? = null,
-    // Local-only trust metadata; legacy Mesh history remains false/unverified and is not persisted to Firestore.
+
     @get:Exclude val meshIdentityVerified: Boolean? = null,
 
     @get:PropertyName("isRead")
@@ -107,12 +120,14 @@ data class Message(
     @get:PropertyName("isEdited")
     val isEdited: Boolean = false,
     val editedAt: Date? = null,
+
+    val unprotected: Boolean = false,
 )
 
-// Единый паттерн распознавания ссылок в тексте сообщений. Используется и для подсветки
-// URL прямо в пузыре сообщения (ChatScreen.rememberParsedMessageText), и для вкладки
-// "Ссылки" в профиле (ProfileComponents.extractUrls) — раньше там жили две чуть разные
-// регулярки, теперь источник один, чтобы поведение не расходилось.
+
+
+
+
 const val MESSAGE_URL_REGEX = "(https?://[\\w-]+(\\.[\\w-]+)+(/[^\\s]*)?)"
 
 object MessageType {
@@ -127,6 +142,7 @@ object MediaKind {
     const val IMAGE = "IMAGE"
     const val VIDEO = "VIDEO"
 }
+
 
 object MessageState {
     const val SENT = "SENT"
@@ -199,36 +215,29 @@ private fun postSystemMessage(
     refMessageId: String? = null,
 ) {
     val chatRef = db.collection("chats").document(chatId)
-    val msgRef = chatRef.collection("messages").document()
+    chatRef.get().addOnSuccessListener { chatSnapshot ->
+        val fields = chatSnapshot.data ?: emptyMap()
+        val mode = ChatEncryptionMode.fromFirestore(fields)
+        if (!ChatEncryptionPolicy.allowsLegacyWriteForChat(mode, chatSnapshot.getString("type"))) {
+            return@addOnSuccessListener
+        }
 
-    val messageData = mutableMapOf<String, Any?>(
-        "type" to MessageType.SYSTEM,
-        "text" to text,
-        "senderId" to "system",
-        "senderName" to "Система",
-        "systemAction" to action,
-        "timestamp" to FieldValue.serverTimestamp(),
-        "readBy" to emptyList<String>()
-    )
-    if (refMessageId != null) {
-        messageData["systemRefMessageId"] = refMessageId
-    }
-
-    val batch = db.batch()
-    batch.set(msgRef, messageData)
-    batch.update(
-        chatRef,
-        mapOf(
-            "lastMessage" to text,
-            "lastSenderId" to "system",
-            "updatedAt" to FieldValue.serverTimestamp()
+        val msgRef = chatRef.collection("messages").document()
+        val payload = mutableMapOf<String, Any?>(
+            "type" to MessageType.SYSTEM,
+            "text" to text,
+            "systemAction" to action
         )
-    )
-    batch.commit()
-        .addOnFailureListener { e -> Log.e("SystemMessage", "Не удалось отправить системное сообщение", e) }
+        if (refMessageId != null) payload["systemRefMessageId"] = refMessageId
+        com.dan1eidtj.data.AppScope.scope.launch(Dispatchers.IO) {
+            runCatching { BackendApi.sendCloudChatMessage(chatId, msgRef.id, payload) }
+                .onFailure { Log.e("SystemMessage", "Не удалось отправить системное сообщение через Cloud Chat", it) }
+        }
+
+    }.addOnFailureListener { e ->
+        Log.e("SystemMessage", "Не удалось проверить режим шифрования чата", e)
+    }
 }
-
-
 
 
 
@@ -237,6 +246,12 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
     private val repository = ChatRepository(application)
+    private var currentEncryptionMode by mutableStateOf(ChatEncryptionMode.UNSUPPORTED)
+    var signalChatResetRequired by mutableStateOf(false)
+        private set
+    var signalChatResetBusy by mutableStateOf(false)
+        private set
+    private var legacyMessagesSnapshot: List<Message> = emptyList()
 
     var messages by mutableStateOf<List<Message>>(emptyList())
         private set
@@ -266,9 +281,16 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         get() = !isGroupChat && chatType == "DIRECT" && partnerUid.isNotBlank() &&
                 (partnerUid in blockedUserIds || partnerHasBlockedMe)
 
+    val chatEncryptionMode: ChatEncryptionMode
+        get() = currentEncryptionMode
+
     var isGroupChat by mutableStateOf(false)
     var chatType by mutableStateOf("DIRECT")
     var isPublicChannel by mutableStateOf(false)
+        private set
+    var commentsEnabled by mutableStateOf(false)
+        private set
+    var discussionInviteCode by mutableStateOf("")
         private set
     var chatAdmins by mutableStateOf<List<String>>(emptyList())
     var chatOwnerId by mutableStateOf<String?>(null)
@@ -278,6 +300,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         private set
     private var draftAppliedForChatId: String? = null
     private var draftSaveJob: Job? = null
+    private var sendTail: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     fun consumeDraft() {
         draftText = null
@@ -300,6 +323,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
     }
 
     private fun persistDraft(chatId: String, uid: String, text: String) {
+        if (currentEncryptionMode != ChatEncryptionMode.LEGACY) return
         val trimmed = text.trim()
         val chatRef = db.collection("chats").document(chatId)
         val update: Map<String, Any> = if (trimmed.isBlank()) {
@@ -332,16 +356,17 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
     var partnerName by mutableStateOf("Загрузка...")
         private set
 
+
     var partnerAvatarUrl by mutableStateOf<String?>(null)
         private set
 
     var partnerEmoji by mutableStateOf<String?>(null)
         private set
 
-    // Закреплённые сообщения теперь список (chats/{id}/pinnedMessages), а не одно поле
-    // на документе чата. Старые поля pinnedMessageId/pinnedMessage на chats/{id} могут
-    // остаться от старых версий — они читаются как legacy-фолбэк, пока подколлекция
-    // пуста, чтобы у старых чатов не "потерялось" уже закреплённое сообщение.
+
+
+
+
     var pinnedMessages by mutableStateOf<List<Message>>(emptyList())
         private set
 
@@ -383,6 +408,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
     private var currentChatId: String? = null
     private var listeningUid: String? = null
+
 
 
 
@@ -539,11 +565,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         isSearching = false
     }
 
-    /**
-     * Резолвит @username из текста сообщения в id профиля.
-     * Сначала ищем пользователя, потом (фолбэк) публичный канал/группу с таким username.
-     * onResult(targetId, isGroup): targetId == null — ничего не нашли.
-     */
+
     fun resolveMention(username: String, onResult: (targetId: String?, isGroup: Boolean) -> Unit) {
         val clean = username.trim().lowercase().removePrefix("@")
         if (clean.isBlank()) {
@@ -655,6 +677,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
     val myUid: String?
         get() = auth.currentUser?.uid
 
+
     private suspend fun addUserChatIndex(uid: String, chatId: String) {
         if (uid.isBlank() || chatId.isBlank()) return
 
@@ -749,6 +772,17 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         val partner = partnerUid
         val group = isGroupChat
         try {
+            val chatSnapshot = withContext(Dispatchers.IO) {
+
+
+                db.collection("chats").document(chatId)
+                    .get(com.google.firebase.firestore.Source.SERVER).await()
+            }
+            val chatFields = chatSnapshot.data ?: emptyMap()
+            val mode = ChatEncryptionMode.fromFirestore(chatFields)
+            check(ChatEncryptionPolicy.allowsLegacyWriteForChat(mode, chatSnapshot.getString("type"))) {
+                "unsupported_chat_encryption"
+            }
             OutboxManager.enqueue(
                 getApplication(),
                 OutboxManager.Spec(chatId, kind, files, target, fields, preview, caption, durationSec, partner, group)
@@ -825,6 +859,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
     private fun stopAllListeners() {
         messagesListener?.remove(); messagesListener = null
+        legacyMessagesSnapshot = emptyList()
         chatDocListener?.remove(); chatDocListener = null
         pinnedMessagesListener?.remove(); pinnedMessagesListener = null
         userListener?.remove(); userListener = null
@@ -932,14 +967,78 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         persistMessagesJob?.cancel()
         persistMessagesJob = viewModelScope.launch(Dispatchers.IO) {
             delay(500)
-            val entities = list.takeLast(MESSAGE_CACHE_LIMIT).map { MessageCache.toEntity(chatId, it) }
+            val entities = list
+                .takeLast(MESSAGE_CACHE_LIMIT)
+                .map { message -> MessageCache.toEntity(chatId, message) }
             repository.persistMessages(chatId, entities)
         }
     }
 
+
+
+
     private var messageWindow = MESSAGE_PAGE_SIZE
     private var hasMoreMessages = true
     private var isLoadingOlderMessages = false
+
+    private fun rebuildCombinedMessages(chatId: String) {
+        if (currentChatId != chatId) return
+        val merged = legacyMessagesSnapshot
+            .distinctBy { it.id }
+            .sortedWith(compareBy<Message> { it.timestamp?.time ?: 0L }.thenBy { it.id })
+        messages = merged
+        val confirmedIds = merged.asSequence().map { it.id }.toHashSet()
+        pendingMessages = pendingMessages.filterNot { it.id in confirmedIds }
+        messagesLoaded = true
+    }
+
+
+
+
+
+
+
+
+
+
+
+    private fun cloudPayloadString(payload: kotlinx.serialization.json.JsonObject, key: String): String? =
+        runCatching { payload[key]?.jsonPrimitive?.contentOrNull }.getOrNull()
+
+    private fun cloudPayloadLong(payload: kotlinx.serialization.json.JsonObject, key: String): Long =
+        runCatching { payload[key]?.jsonPrimitive?.longOrNull ?: 0L }.getOrDefault(0L)
+
+    private fun cloudPayloadStrings(payload: kotlinx.serialization.json.JsonObject, key: String): List<String> =
+        runCatching { payload[key]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList() }
+            .getOrDefault(emptyList())
+
+    private fun applyCloudPayload(message: Message, payload: kotlinx.serialization.json.JsonObject): Message = message.copy(
+        text = cloudPayloadString(payload, "text"),
+        type = cloudPayloadString(payload, "type") ?: message.type,
+        replyToText = cloudPayloadString(payload, "replyToText"),
+        replyToName = cloudPayloadString(payload, "replyToName"),
+        messageStyle = cloudPayloadString(payload, "messageStyle"),
+        messageEffect = cloudPayloadString(payload, "messageEffect"),
+        animationId = cloudPayloadString(payload, "animationId"),
+        forwardedFromName = cloudPayloadString(payload, "forwardedFromName"),
+        mediaUrl = cloudPayloadString(payload, "mediaUrl"),
+        mediaUrls = cloudPayloadStrings(payload, "mediaUrls"),
+        mediaTypes = cloudPayloadStrings(payload, "mediaTypes"),
+        mediaKey = cloudPayloadString(payload, "mediaKey"),
+        voiceUrl = cloudPayloadString(payload, "voiceUrl"),
+        voiceKey = cloudPayloadString(payload, "voiceKey"),
+        voiceDuration = cloudPayloadLong(payload, "voiceDuration").toInt(),
+        circleVideoUrl = cloudPayloadString(payload, "circleVideoUrl"),
+        circleVideoDuration = cloudPayloadLong(payload, "circleVideoDuration").toInt(),
+        systemAction = cloudPayloadString(payload, "systemAction"),
+        systemRefMessageId = cloudPayloadString(payload, "systemRefMessageId"),
+        callType = cloudPayloadString(payload, "callType"),
+        callStatus = cloudPayloadString(payload, "callStatus"),
+        callDurationSec = cloudPayloadLong(payload, "callDurationSec").toInt(),
+        ttlSeconds = cloudPayloadLong(payload, "ttlSeconds"),
+        isPremium = runCatching { payload["isPremium"]?.jsonPrimitive?.booleanOrNull ?: message.isPremium }.getOrDefault(message.isPremium),
+        isSilent = runCatching { payload["isSilent"]?.jsonPrimitive?.booleanOrNull ?: message.isSilent }.getOrDefault(message.isSilent)
+    )
 
     private fun startMessagesListener(chatId: String, uid: String) {
         messagesListener?.remove()
@@ -953,37 +1052,62 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                     return@addSnapshotListener
                 }
                 if (snap != null) {
-                    val list = snap.documents.mapNotNull { doc ->
-                        val m = doc.toObject(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = doc.id)
-                        if (m != null) {
-                            val status = if (m.readBy.size > 1) 2 else 1
-                            m.copy(status = status)
-                        } else null
-                    }
-                    val newestIncoming = list.lastOrNull()
-                    if (messages.isNotEmpty() && newestIncoming != null &&
-                        newestIncoming.senderId != uid &&
-                        messages.none { it.id == newestIncoming.id }
-                    ) {
-                        playSound(messageReceivedSoundId)
-                    }
-                    hasMoreMessages = list.size >= messageWindow
-                    isLoadingOlderMessages = false
-                    messages = list
-                    val confirmedIds = list.asSequence().map { it.id }.toHashSet()
-                    pendingMessages = pendingMessages.filterNot { it.id in confirmedIds }
-                    messagesLoaded = true
-                    persistMessages(chatId, list)
-                    if (activeSearchChatId == chatId && activeSearchQuery.isNotBlank()) {
-                        searchMessages(chatId, activeSearchQuery)
-                    }
-                    if (chatType == "CHANNEL") {
-                        markAsViewed(chatId, list, uid)
-                    } else {
-                        markAsRead(chatId, list, uid)
-                    }
+                    val cloudDocs = snap.documents
+                    viewModelScope.launch {
+                        try {
+                            val cloudIds = cloudDocs.filter { it.getLong("cloudEncryptionVersion") != null }.map { it.id }
+                            var decryptFailed = false
 
+                            val fingerprints = cloudDocs.filter { it.getLong("cloudEncryptionVersion") != null }
+                                .associate { it.id to it.getString("cloudIv").orEmpty() }
+                            var missing = fingerprints.filter { (id, iv) -> RealtimeCache.get(chatId, id, iv) == null }
+                            if (RealtimeClient.connected && missing.size in 1..3) {
+                                RealtimeCache.await(chatId, missing, 350)
+                                missing = missing.filter { (id, iv) -> RealtimeCache.get(chatId, id, iv) == null }
+                            }
+                            val stale = missing.keys.toList()
+                            try {
+                                if (stale.isNotEmpty()) {
+                                    val fresh = withContext(Dispatchers.IO) {
+                                        BackendApi.decryptCloudChatMessages(chatId, stale)
+                                    }
+                                    fresh.forEach { (id, payload) ->
+                                        fingerprints[id]?.let { RealtimeCache.put(chatId, id, it, payload) }
+                                    }
+                                }
+                            } catch (e: java.io.IOException) {
 
+                                decryptFailed = true
+                            }
+                            val decoded = fingerprints.mapNotNull { (id, iv) ->
+                                RealtimeCache.get(chatId, id, iv)?.let { id to it }
+                            }.toMap()
+                            if (currentChatId != chatId) return@launch
+                            val list = cloudDocs.mapNotNull { doc ->
+                                val base = doc.toObject(Message::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                                    ?.copy(id = doc.id) ?: return@mapNotNull null
+                                if (decryptFailed && doc.id in fingerprints && doc.id !in decoded) {
+                                    return@mapNotNull legacyMessagesSnapshot.firstOrNull { it.id == doc.id }
+                                }
+                                val restored = decoded[doc.id]?.let { applyCloudPayload(base, it) } ?: base
+                                restored.copy(status = if (restored.readBy.size > 1) 2 else 1)
+                            }
+                            val newestIncoming = list.lastOrNull()
+                            if (messages.isNotEmpty() && newestIncoming != null && newestIncoming.senderId != uid &&
+                                messages.none { it.id == newestIncoming.id }) playSound(messageReceivedSoundId)
+                            hasMoreMessages = list.size >= messageWindow
+                            isLoadingOlderMessages = false
+                            legacyMessagesSnapshot = list
+                            rebuildCombinedMessages(chatId)
+
+                            if (!decryptFailed) persistMessages(chatId, list)
+                            if (activeSearchChatId == chatId && activeSearchQuery.isNotBlank()) searchMessages(chatId, activeSearchQuery)
+                            if (chatType == "CHANNEL") markAsViewed(chatId, list, uid) else markAsRead(chatId, list, uid)
+                        } catch (e: Exception) {
+                            Log.e("ChatVM", "Не удалось расшифровать Cloud Chat историю", e)
+                        }
+                    }
+                    return@addSnapshotListener
                 }
             }
     }
@@ -1010,7 +1134,12 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         }
         if (currentChatId != chatId) {
             isPublicChannel = false
+            commentsEnabled = false
+            discussionInviteCode = ""
             chatType = "DIRECT"
+            currentEncryptionMode = ChatEncryptionMode.UNSUPPORTED
+            signalChatResetRequired = false
+            legacyMessagesSnapshot = emptyList()
             effectReplayBaselineSet = false
             lastHandledReplayId = null
             effectReplayEvent = null
@@ -1067,6 +1196,18 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                     return@addSnapshotListener
                 }
                 if (doc != null && doc.exists()) {
+                    val detectedMode = ChatEncryptionMode.fromFirestore(doc.data ?: emptyMap())
+                    val modeChanged = currentEncryptionMode != detectedMode
+                    currentEncryptionMode = detectedMode
+                    signalChatResetRequired = ChatEncryptionMode.hasSignalMetadata(doc.data ?: emptyMap())
+                    if (detectedMode != ChatEncryptionMode.LEGACY) {
+                        draftSaveJob?.cancel()
+                        draftText = null
+                        draftAppliedForChatId = chatId
+                        if (modeChanged) {
+                            viewModelScope.launch(Dispatchers.IO) { repository.clearDraftLocally(chatId) }
+                        }
+                    }
                     handleEffectReplay(doc)
                     legacyPinnedId = doc.getString("pinnedMessageId")
                     legacyPinnedText = doc.getString("pinnedMessage")
@@ -1074,17 +1215,22 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                     chatTheme = doc.getString("theme")
                     chatDisappearingTimerSec = doc.getLong("disappearingTimerSec") ?: 0L
 
+                    val type = doc.getString("type") ?: "DIRECT"
                     if (draftAppliedForChatId != chatId) {
-                        draftText = doc.getString("draft_$uid")
+                        draftText = if (detectedMode == ChatEncryptionMode.LEGACY) {
+                            doc.getString("draft_$uid")
+                        } else {
+                            null
+                        }
                         draftAppliedForChatId = chatId
                     }
 
-                    val type = doc.getString("type") ?: "DIRECT"
                     val isGroupField = doc.getBoolean("isGroup") ?: false
                     isGroupChat = type == "GROUP" || type == "CHANNEL" || isGroupField
                     chatType = type
+                    commentsEnabled = type == "CHANNEL" && (doc.getBoolean("commentsEnabled") ?: false)
+                    discussionInviteCode = if (type == "CHANNEL") doc.getString("discussionInviteCode").orEmpty() else ""
                     isPublicChannel = type == "CHANNEL" && (doc.getBoolean("isPublic") ?: false)
-
                     @Suppress("UNCHECKED_CAST")
                     chatAdmins = (doc.get("admins") as? List<*>)?.map { it.toString() } ?: emptyList()
                     chatOwnerId = doc.getString("ownerId")
@@ -1161,9 +1307,9 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                     if (doc != null && doc.exists() && !isGroupChat) {
                         val partnerBlocked = doc.get("blocked") as? List<*>
                         partnerHasBlockedMe = partnerBlocked?.contains(uid) == true
-                        // Настройки приватности собеседника (privacy_last_seen, privacy_photo).
-                        // Это всегда чужой профиль (мы в его личном чате), поэтому без
-                        // isMyProfile-исключения, в отличие от ProfileScreen.
+
+
+
                         val lastSeenMode = doc.getString("privacy_last_seen") ?: "all"
                         val hiddenLastSeenFrom = (doc.get("privacy_last_seen_hidden_from") as? List<*>)
                             ?.filterIsInstance<String>()?.toSet().orEmpty()
@@ -1222,14 +1368,9 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         text: String,
         replyText: String?,
         replyName: String?,
-
-
         timerOverrideSec: Long? = null,
-
         silent: Boolean = false,
-
         effect: String? = null,
-
         scheduledFor: Date? = null,
         onSuccess: (() -> Unit)? = null,
         onError: ((String) -> Unit)? = null
@@ -1243,11 +1384,103 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             onError?.invoke("forbidden")
             return
         }
+        val sendingUid = myUid ?: run {
+            onError?.invoke("not_authenticated")
+            return
+        }
+
+
+        val previousSend = sendTail
+        val currentSend = kotlinx.coroutines.CompletableDeferred<Unit>()
+        sendTail = currentSend
+
+        viewModelScope.launch(NonCancellable + Dispatchers.Main) {
+            try {
+                if (auth.currentUser?.uid != sendingUid) {
+                    throw IllegalStateException("not_authenticated")
+                }
+                val chatSnapshot = withContext(Dispatchers.IO) {
+                    db.collection("chats").document(chatId).getServerOrCache()
+                }
+                if (!chatSnapshot.exists()) throw IllegalStateException("chat_not_found")
+                when (ChatEncryptionMode.fromFirestore(chatSnapshot.data ?: emptyMap())) {
+                    ChatEncryptionMode.LEGACY -> {
+                        sendLegacyMessage(
+                            chatId = chatId,
+                            text = text,
+                            replyText = replyText,
+                            replyName = replyName,
+                            expectedSenderUid = sendingUid,
+                            timerOverrideSec = timerOverrideSec,
+                            silent = silent,
+                            effect = effect,
+                            scheduledFor = scheduledFor,
+                            onSuccess = onSuccess,
+                            onError = onError,
+                            previousSend = previousSend,
+                            currentSend = currentSend
+                        )
+                    }
+                    ChatEncryptionMode.UNSUPPORTED -> throw IllegalStateException("unsupported_chat_encryption")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                currentSend.complete(Unit)
+                persistDraft(chatId, sendingUid, text)
+                Log.e("ChatVM", "Не удалось отправить сообщение с учётом режима шифрования", e)
+                onError?.invoke(e.message?.takeIf { it in setOf(
+                    "blocked", "forbidden", "not_authenticated", "chat_not_found",
+                    "unsupported_chat_encryption"
+                ) } ?: "send_failed")
+            }
+        }
+    }
+
+
+
+    private fun sendLegacyMessage(
+        chatId: String,
+        text: String,
+        replyText: String?,
+        replyName: String?,
+        expectedSenderUid: String,
+        timerOverrideSec: Long? = null,
+
+        silent: Boolean = false,
+
+        effect: String? = null,
+
+        scheduledFor: Date? = null,
+        onSuccess: (() -> Unit)? = null,
+        onError: ((String) -> Unit)? = null,
+        previousSend: kotlinx.coroutines.Deferred<Unit>?,
+        currentSend: kotlinx.coroutines.CompletableDeferred<Unit>
+    ) {
+        fun reject(reason: String) {
+            currentSend.complete(Unit)
+            persistDraft(chatId, expectedSenderUid, text)
+            onError?.invoke(reason)
+        }
+        if (text.isBlank()) {
+            currentSend.complete(Unit)
+            return
+        }
+        if (isDirectMessageBlocked) {
+            reject("blocked")
+            return
+        }
+        if (!canPostInChat) {
+            reject("forbidden")
+            return
+        }
+        val originalText = text
         @Suppress("NAME_SHADOWING")
         val text = com.dan1eidtj.data.plugins.PluginManager.transformOutgoingText(text)
 
-        val uid = myUid ?: run {
-            onError?.invoke("not_authenticated")
+        val uid = expectedSenderUid
+        if (uid.isBlank() || auth.currentUser?.uid != uid) {
+            reject("not_authenticated")
             return
         }
         val sendingIsGroupChat = isGroupChat
@@ -1265,7 +1498,6 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             "isSilent" to silent
         )
         myAnimationId?.let { messageData["animationId"] = it }
-
         val effectiveEffect = effect ?: equippedMessageEffect()
         if (effectiveEffect != null && MessageEffects.registry.containsKey(effectiveEffect)) {
             messageData["messageEffect"] = effectiveEffect
@@ -1321,46 +1553,68 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         if (currentChatId == chatId) {
             pendingMessages = pendingMessages.filterNot { it.id == msgRef.id } + optimisticMessage
         }
-        val batch = db.batch()
-        batch.set(msgRef, messageData)
-        if (!isScheduled) {
-            val chatUpdates = mutableMapOf<String, Any>(
-                "lastMessage" to text,
-                "lastSenderId" to uid,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (!sendingIsGroupChat && sendingPartnerUid.isNotBlank()) {
-                chatUpdates["unreadCount_$sendingPartnerUid"] = FieldValue.increment(1)
-            }
-            batch.update(chatRef, chatUpdates)
-        }
-        batch.commit()
-            .addOnSuccessListener {
-                if (!isScheduled) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        runCatching { BackendApi.recordMessageSent(chatId, msgRef.id) }
-                            .onFailure { Log.w("ChatVM", "Не удалось записать серверную статистику сообщения", it) }
-                    }
-                    if (!sendingIsGroupChat && sendingPartnerUid.isNotBlank()) {
-                        sendPushNotification(chatId, uid, sendingPartnerUid, text, silent)
-                    } else if (sendingIsGroupChat) {
-                        sendChatFanOutPush(chatId, text, silent)
-                    }
+        val cloudPayload = messageData.filterKeys { key -> key !in setOf(
+            "senderId", "senderName", "readBy", "timestamp", "messageState", "expireAt"
+        ) }.toMutableMap()
+        cloudPayload["type"] = MessageType.TEXT
+
+        if (com.dan1eidtj.mayas.net.ServerRouter.emergencySendActive && !isScheduled && effectiveTimerSec <= 0) {
+            val direct = messageData + mapOf("type" to MessageType.TEXT, "unprotected" to true)
+
+            db.runTransaction { tx ->
+                tx.set(msgRef, direct)
+                null
+            }.addOnCompleteListener { task ->
+                currentSend.complete(Unit)
+                removePendingMessage(chatId, msgRef.id)
+                if (task.isSuccessful) {
+                    onSuccess?.invoke()
+                } else {
+                    Log.e("ChatVM", "Аварийная отправка отклонена", task.exception)
+                    persistDraft(chatId, uid, originalText)
+                    onError?.invoke("send_failed")
                 }
             }
-            .addOnFailureListener { error ->
-                removePendingMessage(chatId, msgRef.id)
-                Log.e("ChatVM", "Ошибка отправки", error)
-                onError?.invoke("send_failed")
+            return
+        }
+        viewModelScope.launch(NonCancellable + Dispatchers.IO) {
+            try {
+                try {
+                    previousSend?.await()
+                    BackendApi.sendCloudChatMessage(chatId, msgRef.id, cloudPayload)
+                } finally {
+                    currentSend.complete(Unit)
+                }
+                if (currentChatId == chatId) withContext(Dispatchers.Main) {
+                    pendingMessages = pendingMessages.filterNot { it.id == msgRef.id }
+                }
+                if (!isScheduled) {
+                    runCatching { BackendApi.recordMessageSent(chatId, msgRef.id) }
+                        .onFailure { Log.w("ChatVM", "Не удалось записать серверную статистику сообщения", it) }
+                    if (!sendingIsGroupChat && sendingPartnerUid.isNotBlank()) {
+                        sendPushNotification(chatId, uid, sendingPartnerUid, "Новое сообщение", silent, messageId = msgRef.id)
+                    } else if (sendingIsGroupChat) {
+                        sendChatFanOutPush(chatId, "Новое сообщение", silent, msgRef.id)
+                    }
+                    withContext(Dispatchers.Main) { playSound(messageSentSoundId) }
+                }
+                withContext(Dispatchers.Main) { onSuccess?.invoke() }
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main) {
+                    removePendingMessage(chatId, msgRef.id)
+                    persistDraft(chatId, uid, originalText)
+                }
+                Log.e("ChatVM", "Ошибка отправки Cloud Chat", error)
+                withContext(Dispatchers.Main) { onError?.invoke("send_failed") }
             }
-        if (!isScheduled) playSound(messageSentSoundId)
-        onSuccess?.invoke()
+        }
+
     }
 
-    private fun sendChatFanOutPush(chatId: String, messageText: String, silent: Boolean) {
+    private fun sendChatFanOutPush(chatId: String, messageText: String, silent: Boolean, messageId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                BackendApi.notifyChat(chatId = chatId, text = messageText, silent = silent)
+                BackendApi.notifyChat(chatId = chatId, text = "Новое сообщение", silent = silent, messageId = messageId)
             } catch (e: Exception) {
                 Log.e("ChatVM", "Chat fan-out push failed", e)
             }
@@ -1369,8 +1623,10 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
 
     fun cancelScheduledMessage(chatId: String, messageId: String) {
-        db.collection("chats/$chatId/messages").document(messageId).delete()
-            .addOnFailureListener { e -> Log.e("ChatVM", "Не удалось отменить отложенное сообщение", e) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { BackendApi.deleteCloudChatMessage(chatId, messageId) }
+                .onFailure { Log.e("ChatVM", "Не удалось отменить отложенное сообщение через Cloud Chat", it) }
+        }
     }
 
 
@@ -1502,6 +1758,88 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
     }
 
 
+    private suspend fun sendCloudDirectMessage(
+        chatId: String,
+        senderUid: String,
+        senderName: String,
+        text: String,
+        replyText: String? = null,
+        replyName: String? = null,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        val trimmed = text.trim()
+        require(trimmed.isNotBlank()) { "empty_message" }
+        val chatRef = db.collection("chats").document(chatId)
+        val messageRef = chatRef.collection("messages").document()
+        val chatSnapshot = chatRef.get().await()
+        check(chatSnapshot.exists()) { "chat_not_found" }
+        check(ChatEncryptionMode.fromFirestore(chatSnapshot.data ?: emptyMap()) == ChatEncryptionMode.LEGACY) {
+            "unsupported_chat_encryption"
+        }
+        val peerUid = DirectMessagePolicy.peerUid(chatSnapshot, senderUid)
+            ?: throw IllegalStateException("not_direct_chat")
+        check(DirectMessagePolicy.canSendNow(db, chatRef, senderUid)) { "blocked" }
+        val payload = mutableMapOf<String, Any?>("type" to MessageType.TEXT, "text" to trimmed)
+        if (replyText != null && replyName != null) {
+            payload["replyToText"] = replyText
+            payload["replyToName"] = replyName
+        }
+        BackendApi.sendCloudChatMessage(chatId, messageRef.id, payload)
+        runCatching { BackendApi.recordMessageSent(chatId, messageRef.id) }
+            .onFailure { Log.w("ChatVM", "Не удалось записать статистику ответа на историю", it) }
+        sendPushNotification(chatId, senderUid, peerUid, "Новое сообщение", false, messageId = messageRef.id)
+
+        playSound(messageSentSoundId)
+        onSuccess?.invoke()
+    }
+
+
+    fun sendStoryReply(
+        peerUid: String,
+        text: String,
+        storyLabel: String,
+        senderDisplayName: String,
+        onSuccess: (() -> Unit)? = null,
+        onError: ((String) -> Unit)? = null
+    ) {
+        val uid = myUid ?: run {
+            onError?.invoke("not_authenticated")
+            return
+        }
+        if (peerUid.isBlank() || peerUid == uid || text.isBlank()) {
+            onError?.invoke("invalid_story_reply")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val chatId = withContext(Dispatchers.IO) { createDirectChat(uid, peerUid) }
+                val chatRef = db.collection("chats").document(chatId)
+                check(withContext(Dispatchers.IO) { DirectMessagePolicy.canSendNow(db, chatRef, uid) }) { "blocked" }
+                val chatSnapshot = withContext(Dispatchers.IO) { chatRef.getServerOrCache() }
+                when (ChatEncryptionMode.fromFirestore(chatSnapshot.data ?: emptyMap())) {
+                    ChatEncryptionMode.LEGACY -> sendCloudDirectMessage(
+                        chatId = chatId,
+                        senderUid = uid,
+                        senderName = senderDisplayName,
+                        text = text,
+                        replyText = storyLabel,
+                        replyName = senderDisplayName,
+                        onSuccess = onSuccess
+                    )
+                    ChatEncryptionMode.UNSUPPORTED -> throw IllegalStateException("unsupported_chat_encryption")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ChatVM", "Не удалось отправить ответ на историю", e)
+                val reason = e.message?.takeIf {
+                    it in setOf("not_authenticated", "blocked", "unsupported_chat_encryption")
+                } ?: "send_failed"
+                onError?.invoke(reason)
+            }
+        }
+    }
+
     suspend fun ensureSavedMessagesChat(myUid: String): String {
         val chatId = "saved_$myUid"
         val chatRef = db.collection("chats").document(chatId)
@@ -1532,22 +1870,29 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
 
     fun forwardMessage(message: Message, targetChatId: String) {
-        val uid = myUid ?: return
+        if (myUid == null) return
+        viewModelScope.launch {
+            try {
+                val targetChat = withContext(Dispatchers.IO) {
+                    db.collection("chats").document(targetChatId).get().await()
+                }
+                when (ChatEncryptionMode.fromFirestore(targetChat.data ?: emptyMap())) {
+                    ChatEncryptionMode.LEGACY -> forwardLegacyMessage(message, targetChatId)
+                    ChatEncryptionMode.UNSUPPORTED -> Log.w("ChatVM", "Пересылка запрещена: неизвестный режим шифрования")
+                }
+            } catch (e: Exception) {
+                Log.e("ChatVM", "Не удалось переслать сообщение", e)
+            }
+        }
+    }
 
+    private fun forwardLegacyMessage(message: Message, targetChatId: String) {
+        val uid = myUid ?: return
         val messageData = mutableMapOf<String, Any?>(
-            "senderId" to uid,
-            "senderName" to myName,
-            "timestamp" to FieldValue.serverTimestamp(),
-            "readBy" to listOf(uid),
-            "isPremium" to myIsPremium,
-            "messageStyle" to myMessageStyle,
             "forwardedFromName" to message.senderName,
             "type" to MessageType.TEXT
         )
-
-        if (!message.text.isNullOrBlank()) messageData["text"] = message.text
-
-
+        message.text?.takeIf { it.isNotBlank() }?.let { messageData["text"] = it }
         if (message.mediaUrl != null) messageData["mediaUrl"] = message.mediaUrl
         if (message.mediaUrls.isNotEmpty()) {
             messageData["mediaUrls"] = message.mediaUrls
@@ -1563,43 +1908,25 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             messageData["circleVideoDuration"] = message.circleVideoDuration
             messageData["type"] = MessageType.VIDEO_CIRCLE
         }
-
-        val previewText = message.text?.takeIf { it.isNotBlank() }
-            ?: if (message.mediaUrls.isNotEmpty()) "🖼 Альбом"
-            else if (message.mediaUrl != null) "📷 Фотография"
-            else if (message.circleVideoUrl != null) "⭕ Видеосообщение"
-            else if (message.voiceUrl != null) "🎤 Голосовое сообщение"
-            else "Сообщение"
-
         val chatRef = db.collection("chats").document(targetChatId)
         val msgRef = chatRef.collection("messages").document()
-
-        db.runTransaction { transaction ->
-            val chatSnapshot = transaction.get(chatRef)
-            if (!DirectMessagePolicy.canSendInTransaction(transaction, db, chatSnapshot, uid)) {
-                return@runTransaction false
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val chat = chatRef.get().await()
+                check(chat.exists()) { "chat_not_found" }
+                check(ChatEncryptionPolicy.allowsLegacyWriteForChat(
+                    ChatEncryptionMode.fromFirestore(chat.data ?: emptyMap()), chat.getString("type")
+                )) { "unsupported_chat_encryption" }
+                check(DirectMessagePolicy.canSendNow(db, chatRef, uid)) { "blocked" }
+                BackendApi.sendCloudChatMessage(targetChatId, msgRef.id, messageData)
+                runCatching { BackendApi.recordMessageSent(targetChatId, msgRef.id) }
+                    .onFailure { Log.w("ChatVM", "Не удалось записать статистику пересылки", it) }
+            } catch (e: Exception) {
+                Log.e("ChatVM", "Ошибка пересылки Cloud Chat", e)
             }
-            transaction.set(msgRef, messageData)
-            transaction.update(
-                chatRef,
-                mapOf(
-                    "lastMessage" to previewText,
-                    "lastSenderId" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            true
-        }.addOnSuccessListener { allowed ->
-            if (!allowed) {
-                Log.w("ChatVM", "Пересылка отклонена: получатель заблокирован")
-            } else {
-                viewModelScope.launch(Dispatchers.IO) {
-                    runCatching { BackendApi.recordMessageSent(targetChatId, msgRef.id) }
-                        .onFailure { Log.w("ChatVM", "Не удалось записать статистику пересылки", it) }
-                }
-            }
-        }.addOnFailureListener { e -> Log.e("ChatVM", "Ошибка пересылки сообщения", e) }
+        }
     }
+
 
     fun createGroupChat(
         title: String,
@@ -1629,7 +1956,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             "participants" to allMembers,
             "members" to allMembers,
             "pinnedMessage" to null,
-            "lastMessage" to "$myName создал(а) группу \"${title.trim()}\"",
+            "lastMessage" to "Группа создана",
             "lastSenderId" to "system",
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -1648,16 +1975,15 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                val systemMessage = mapOf(
-                    "type" to MessageType.SYSTEM,
-                    "text" to "$myName создал(а) группу \"$title\"",
-                    "senderId" to "system",
-                    "senderName" to "Система",
-                    "systemAction" to SystemAction.GROUP_CREATED,
-                    "timestamp" to FieldValue.serverTimestamp(),
-                    "readBy" to listOf(uid)
-                )
-                db.collection("chats/$newChatId/messages").add(systemMessage)
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        BackendApi.sendCloudChatMessage(newChatId, "group_created_${newChatId.take(24)}", mapOf(
+                            "type" to MessageType.SYSTEM,
+                            "text" to "$myName создал(а) группу \"$title\"",
+                            "systemAction" to SystemAction.GROUP_CREATED
+                        ))
+                    }.onFailure { Log.e("ChatVM", "Не удалось отправить событие создания группы через Cloud Chat", it) }
+                }
                 onSuccess(newChatId)
             }
     }
@@ -1695,7 +2021,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                 "participants" to listOf(uid),
                 "members" to listOf(uid),
                 "pinnedMessage" to null,
-                "lastMessage" to "Канал \"${title.trim()}\" создан",
+                "lastMessage" to "Канал создан",
                 "lastSenderId" to "system",
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -1711,8 +2037,8 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                             }
                         } catch (e: Exception) {
                             Log.e("ChatVM", "Не удалось зарезервировать username канала", e)
-                            // If the server committed but the response was lost, clearing by chatId
-                            // releases the claim before deleting the provisional channel.
+
+
                             if (cleanUsername != null) {
                                 runCatching { BackendApi.changeChannelUsername(newChatId, "", false) }
                                     .onFailure { cleanupError -> Log.e("ChatVM", "Не удалось очистить резерв username", cleanupError) }
@@ -1732,16 +2058,12 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                         } catch (e: Exception) {
                             Log.e("ChatVM", "Ошибка создания userChats канала", e)
                         }
-                        val systemMessage = mapOf(
-                            "type" to MessageType.SYSTEM,
-                            "text" to "Канал \"$title\" создан",
-                            "senderId" to "system",
-                            "senderName" to "Система",
-                            "timestamp" to FieldValue.serverTimestamp(),
-                            "readBy" to listOf(uid)
-                        )
-                        runCatching { db.collection("chats/$newChatId/messages").add(systemMessage).await() }
-                            .onFailure { Log.e("ChatVM", "Не удалось добавить системное сообщение о создании канала", it) }
+                        runCatching {
+                            BackendApi.sendCloudChatMessage(newChatId, "channel_created_${newChatId.take(24)}", mapOf(
+                                "type" to MessageType.SYSTEM,
+                                "text" to "Канал \"$title\" создан"
+                            ))
+                        }.onFailure { Log.e("ChatVM", "Не удалось отправить событие создания канала через Cloud Chat", it) }
                         onSuccess(newChatId)
                     }
                 }
@@ -1811,7 +2133,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
         db.collection("usernameClaims").document(clean).get()
             .addOnSuccessListener { snap ->
-                // The current channel may retain its own CHANNEL claim; all other claims block it.
+
                 if (snap.exists()) {
                     val sameChannelClaim = snap.getString("kind") == "CHANNEL" && snap.getString("chatId") == excludeChatId
                     if (!sameChannelClaim) isTaken = true
@@ -2040,20 +2362,63 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             .addOnFailureListener { e -> onError(e.localizedMessage ?: "Ошибка проверки ссылки") }
     }
 
-    private fun sendPushNotification(chatId: String, senderId: String, receiverUid: String, messageText: String, silent: Boolean = false) {
+    private fun sendPushNotification(
+        chatId: String,
+        senderId: String,
+        receiverUid: String,
+        messageText: String,
+        silent: Boolean = false,
+        senderNameOverride: String? = null,
+        messageId: String? = null
+    ) {
         if (receiverUid.isBlank()) return
 
-        db.collection("users").document(receiverUid).get().addOnSuccessListener { doc ->
-            // Получатель заглушил этот чат (вручную или массовым режимом) — push не шлём.
-            if (MuteState.from(doc).isMuted(chatId)) return@addOnSuccessListener
-            val token = doc.getString("fcmToken") ?: return@addOnSuccessListener
+        viewModelScope.launch(Dispatchers.IO) {
+            val startedAt = System.currentTimeMillis()
+            try {
+                val doc = db.collection("users").document(receiverUid).getServerOrCache()
 
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    BackendApi.notify(chatId = chatId, senderId = senderId, receiverUid = receiverUid, token = token, senderName = myName, text = messageText, silent = silent)
-                } catch (e: Exception) {
-                    Log.e("ChatVM", "Push notification failed", e)
+                if (MuteState.from(doc).isMuted(chatId)) return@launch
+                val token = doc.getString("fcmToken")
+                if (token.isNullOrBlank()) {
+                    Log.w("ChatVM", "Push не отправлен: у получателя нет fcmToken (он не открывал приложение с уведомлениями?)")
+                    return@launch
                 }
+
+                com.dan1eidtj.mayas.net.withRetry(com.dan1eidtj.mayas.net.RetryPolicy(maxAttempts = 2, baseDelayMs = 1_500L)) {
+                    BackendApi.notify(
+                        chatId = chatId,
+                        senderId = senderId,
+                        receiverUid = receiverUid,
+                        token = token,
+                        senderName = senderNameOverride?.takeIf { it.isNotBlank() } ?: myName,
+                        text = "Новое сообщение",
+                        silent = silent,
+                        messageId = messageId
+                    )
+                }
+                Log.i("ChatVM", "Push отправлен воркеру за ${System.currentTimeMillis() - startedAt} мс")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ChatVM", "Push notification failed (${System.currentTimeMillis() - startedAt} мс)", e)
+            }
+        }
+    }
+
+    fun resetSignalChat(chatId: String, onError: (String) -> Unit = {}) {
+        if (signalChatResetBusy) return
+        signalChatResetBusy = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { BackendApi.resetSignalChat(chatId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ChatVM", "Не удалось сбросить старый защищённый чат", e)
+                onError(e.message ?: "reset_failed")
+            } finally {
+                signalChatResetBusy = false
             }
         }
     }
@@ -2089,56 +2454,28 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         val chatRef = db.collection("chats").document(chatId)
         val msgRef = chatRef.collection("messages").document(messageId)
 
-        db.runTransaction { tx ->
-            val chatSnapshot = tx.get(chatRef)
-            val snapshot = tx.get(msgRef)
-            if (!snapshot.exists()) throw IllegalStateException("not_found")
-            if (snapshot.getString("senderId") != myUid) throw IllegalStateException("forbidden")
-            val uid = myUid ?: throw IllegalStateException("not_authenticated")
-            if (!DirectMessagePolicy.canSendInTransaction(tx, db, chatSnapshot, uid)) {
-                throw IllegalStateException("blocked")
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                BackendApi.editCloudChatMessage(chatId, messageId, trimmed)
+                withContext(Dispatchers.Main) { onSuccess() }
+            } catch (e: Exception) {
+                Log.e("ChatVM", "Ошибка редактирования Cloud Chat сообщения", e)
+                withContext(Dispatchers.Main) { onError(e.message ?: "unknown") }
             }
-
-            tx.update(
-                msgRef,
-                mapOf(
-                    "text" to trimmed,
-                    "isEdited" to true,
-                    "editedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            true
         }
-            .addOnSuccessListener {
-                viewModelScope.launch {
-                    try {
-                        val chatDoc = chatRef.get().await()
-                        if (chatDoc.getString("lastMessage") == target.text) {
-                            chatRef.update("lastMessage", trimmed).await()
-                        }
-                    } catch (e: Exception) {
-                        Log.e("ChatVM", "Не удалось обновить lastMessage после редактирования", e)
-                    }
-                }
-                onSuccess()
-            }
-            .addOnFailureListener { e ->
-                Log.e("ChatVM", "Ошибка редактирования сообщения", e)
-                onError(e.message ?: "unknown")
-            }
+
     }
 
 
     fun deleteMessage(chatId: String, messageId: String) {
-        db.collection("chats/$chatId/messages").document(messageId).delete()
-            .addOnSuccessListener {
-                viewModelScope.launch {
-                    repository.deleteMessageLocally(messageId)
-                }
-            }
-            .addOnFailureListener { e ->
+        viewModelScope.launch {
+            try {
+                BackendApi.deleteCloudChatMessage(chatId, messageId)
+                withContext(Dispatchers.IO) { repository.deleteMessageLocally(messageId) }
+            } catch (e: Exception) {
                 Log.e("ChatVM", "Ошибка удаления сообщения", e)
             }
+        }
     }
 
     val reactorProfiles = mutableStateMapOf<String, ReactorProfile>()
@@ -2243,15 +2580,9 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
     fun pinMessage(chatId: String, message: Message) {
         val uid = myUid ?: return
-        val data = mutableMapOf<String, Any?>(
+        val data = mapOf(
             "messageId" to message.id,
-            "text" to (message.text ?: if (message.mediaUrls.isNotEmpty()) "🖼 Альбом" else if (message.circleVideoUrl != null) "⭕ Видеосообщение" else if (message.mediaUrl != null) "📷 Фотография" else "Голосовое сообщение"),
-            "mediaUrl" to message.mediaUrl,
-            "mediaUrls" to message.mediaUrls,
-            "circleVideoUrl" to message.circleVideoUrl,
-            "circleVideoDuration" to message.circleVideoDuration,
             "senderName" to message.senderName,
-            "type" to message.type,
             "pinnedAt" to FieldValue.serverTimestamp(),
             "pinnedBy" to uid
         )
@@ -2275,7 +2606,7 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             .delete()
             .addOnSuccessListener {
                 postSystemMessage(db, chatId, text = "$myName открепил(а) сообщение", action = SystemAction.UNPINNED)
-                // Если это было старое (legacy) закрепление на самом документе чата — чистим и его.
+
                 if (legacyPinnedId == messageId) {
                     db.collection("chats").document(chatId)
                         .update("pinnedMessageId", null, "pinnedMessage", null)
@@ -2299,19 +2630,24 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             .addOnFailureListener { e -> Log.e("ChatVM", "Ошибка открепления всех сообщений", e) }
     }
 
-    // ==== Данные для вкладок профиля (Медиа / Ссылки / Закреплённые) ====
-    // Разовая (не realtime) загрузка — открывается только когда пользователь
-    // смотрит вкладку профиля, поэтому постоянный слушатель не нужен.
+
+
+
 
     suspend fun fetchRecentMessages(chatId: String, limit: Long = 300): List<Message> {
         if (chatId.isBlank()) return emptyList()
         return try {
-            db.collection("chats").document(chatId)
+            val docs = db.collection("chats").document(chatId)
                 .collection("messages")
                 .orderBy("timestamp", Query.Direction.DESCENDING)
                 .limit(limit)
-                .get().await()
-                .documents.mapNotNull { it.toObject(Message::class.java)?.copy(id = it.id) }
+                .get().await().documents
+            val encryptedIds = docs.filter { it.getLong("cloudEncryptionVersion") != null }.map { it.id }
+            val payloads = if (encryptedIds.isEmpty()) emptyMap() else BackendApi.decryptCloudChatMessages(chatId, encryptedIds)
+            docs.mapNotNull { doc ->
+                val base = doc.toObject(Message::class.java)?.copy(id = doc.id) ?: return@mapNotNull null
+                payloads[doc.id]?.let { applyCloudPayload(base, it) } ?: base
+            }
         } catch (e: Exception) {
             Log.e("ChatVM", "Ошибка загрузки сообщений профиля", e)
             emptyList()
@@ -2321,31 +2657,16 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
     suspend fun fetchPinnedMessages(chatId: String): List<Message> {
         if (chatId.isBlank()) return emptyList()
         return try {
-            val fromSub = db.collection("chats").document(chatId)
+            val pinnedIds = db.collection("chats").document(chatId)
                 .collection("pinnedMessages")
                 .orderBy("pinnedAt", Query.Direction.DESCENDING)
-                .get().await()
-                .documents.map { doc ->
-                    Message(
-                        id = doc.getString("messageId") ?: doc.id,
-                        senderName = doc.getString("senderName") ?: "",
-                        text = doc.getString("text"),
-                        mediaUrl = doc.getString("mediaUrl"),
-                        mediaUrls = (doc.get("mediaUrls") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
-                        circleVideoUrl = doc.getString("circleVideoUrl"),
-                        circleVideoDuration = (doc.getLong("circleVideoDuration") ?: 0L).toInt(),
-                        type = doc.getString("type") ?: MessageType.TEXT
-                    )
-                }
-            if (fromSub.isNotEmpty()) return fromSub
+                .get().await().documents.mapNotNull { it.getString("messageId") ?: it.id }
+            if (pinnedIds.isNotEmpty()) {
+                val recent = fetchRecentMessages(chatId, 500)
+                return recent.filter { it.id in pinnedIds }.sortedByDescending { pinnedIds.indexOf(it.id) }
+            }
+            emptyList()
 
-            // Старый чат без подколлекции — фолбэк на legacy-поля документа чата.
-            val chatDoc = db.collection("chats").document(chatId).get().await()
-            val legacyId = chatDoc.getString("pinnedMessageId")
-            val legacyText = chatDoc.getString("pinnedMessage")
-            if (!legacyId.isNullOrBlank() && !legacyText.isNullOrBlank()) {
-                listOf(Message(id = legacyId, text = legacyText, senderName = ""))
-            } else emptyList()
         } catch (e: Exception) {
             Log.e("ChatVM", "Ошибка загрузки закреплённых сообщений профиля", e)
             emptyList()
@@ -2371,47 +2692,28 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val messageData = mutableMapOf<String, Any?>(
-            "type" to MessageType.CALL,
-            "text" to text,
-            "senderId" to uid,
-            "senderName" to myName,
-            "callType" to callType,
-            "callStatus" to status,
-            "callDurationSec" to durationSec,
-            "timestamp" to FieldValue.serverTimestamp(),
-            "readBy" to listOf(uid)
-        )
-
         val chatRef = db.collection("chats").document(chatId)
         val msgRef = chatRef.collection("messages").document()
-        val previewIcon = if (callType == "VIDEO") "📹" else "📞"
 
-        db.runTransaction { transaction ->
-            val chatSnapshot = transaction.get(chatRef)
-            if (!DirectMessagePolicy.canSendInTransaction(transaction, db, chatSnapshot, uid)) {
-                return@runTransaction false
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val chat = chatRef.get().await()
+                if (!chat.exists() || !DirectMessagePolicy.canSendNow(db, chatRef, uid)) return@launch
+                BackendApi.sendCloudChatMessage(chatId, msgRef.id, mapOf(
+                    "type" to MessageType.CALL,
+                    "text" to text,
+                    "callType" to callType,
+                    "callStatus" to status,
+                    "callDurationSec" to durationSec
+                ))
+                if (!isGroupChat && partnerUid.isNotBlank() && status == CallStatus.MISSED) {
+                    sendPushNotification(chatId, uid, partnerUid, "Новое сообщение", messageId = msgRef.id)
+                }
+            } catch (e: Exception) {
+                Log.e("ChatVM", "Не удалось сохранить сообщение о звонке через Cloud Chat", e)
             }
-            transaction.set(msgRef, messageData)
-            transaction.update(
-                chatRef,
-                mapOf(
-                    "lastMessage" to "$previewIcon $text",
-                    "lastSenderId" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            if (!isGroupChat && partnerUid.isNotBlank() && status == CallStatus.MISSED) {
-                transaction.update(chatRef, "unreadCount_$partnerUid", FieldValue.increment(1))
-            }
-            true
-        }.addOnSuccessListener { allowed ->
-            if (!allowed) {
-                Log.w("ChatVM", "Сообщение о звонке отклонено: получатель заблокирован")
-            } else if (!isGroupChat && partnerUid.isNotBlank() && status == CallStatus.MISSED) {
-                sendPushNotification(chatId, uid, partnerUid, text)
-            }
-        }.addOnFailureListener { e -> Log.e("ChatVM", "Не удалось сохранить сообщение о звонке", e) }
+        }
+
     }
 
     fun setChatTheme(chatId: String, theme: String) {
@@ -2434,24 +2736,15 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearChat(chatId: String, onSuccess: () -> Unit) {
-        db.collection("chats").document(chatId)
-            .collection("messages").get()
-            .addOnSuccessListener { snapshot ->
-                if (snapshot.isEmpty) {
-                    onSuccess()
-                    return@addOnSuccessListener
-                }
-                val batch = db.batch()
-                snapshot.documents.forEach { batch.delete(it.reference) }
-                batch.commit()
-                    .addOnSuccessListener {
-                        viewModelScope.launch {
-                            repository.clearChatHistoryLocally(chatId)
-                        }
-                        onSuccess()
-                    }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                BackendApi.clearCloudChatMessages(chatId, deleteChat = false)
+                repository.clearChatHistoryLocally(chatId)
+                withContext(Dispatchers.Main) { onSuccess() }
+            } catch (error: Exception) {
+                Log.e("ChatVM", "Ошибка очистки Cloud Chat", error)
             }
-            .addOnFailureListener { e -> Log.e("ChatVM", "Ошибка очистки чата", e) }
+        }
     }
 
     fun blockUser(
@@ -2535,16 +2828,9 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                // Firestore rejects batches above 500 writes. Keep margin for future
-                // additions and avoid building a large batch on the main thread.
-                selected.chunked(450).forEach { chunk ->
-                    val batch = db.batch()
-                    chunk.forEach { message ->
-                        val ref = db.collection("chats/$chatId/messages").document(message.id)
-                        batch.update(ref, field, FieldValue.arrayUnion(uid))
-                    }
-                    batch.commit().await()
-                }
+
+
+                BackendApi.updateCloudChatReceipts(chatId, selected.map { it.id }, field)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2563,8 +2849,8 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         val uid = myUid ?: return
         if (isGroupChat || typingStateByChat[chatId] == isTyping) return
 
-        // Text changes arrive on every keystroke. Only persist actual typing-state
-        // transitions, rather than issuing a Firestore write for every character.
+
+
         typingStateByChat[chatId] = isTyping
         db.collection("users").document(uid)
             .update("typing.$chatId", isTyping)
@@ -2588,8 +2874,8 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
                 val isChannel = chatDoc.getString("type") == "CHANNEL"
                 val username = chatDoc.getString("username").orEmpty()
 
-                // The server owns public username claims. Release a channel's claim before
-                // deleting the channel document, otherwise the name would remain orphaned.
+
+
                 if (isChannel && username.isNotBlank()) {
                     viewModelScope.launch {
                         try {
@@ -2617,40 +2903,22 @@ class ChatVM(application: Application) : AndroidViewModel(application) {
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
-        chatDoc.reference.collection("messages").get()
-            .addOnSuccessListener { snapshot ->
-                val batch = db.batch()
-                snapshot.documents.forEach { messageDoc -> batch.delete(messageDoc.reference) }
-                batch.commit()
-                    .addOnSuccessListener {
-                        chatDoc.reference.delete()
-                            .addOnSuccessListener {
-                                viewModelScope.launch {
-                                    participantIds.forEach { memberUid ->
-                                        try {
-                                            removeUserChatIndex(memberUid, chatId)
-                                        } catch (e: Exception) {
-                                            Log.e("ChatVM", "Ошибка удаления userChats/$memberUid/$chatId", e)
-                                        }
-                                    }
-                                    repository.clearChatHistoryLocally(chatId)
-                                }
-                                onSuccess()
-                            }
-                            .addOnFailureListener { e ->
-                                Log.e("ChatVM", "Ошибка удаления группы", e)
-                                onError(e.localizedMessage ?: "Ошибка удаления группы")
-                            }
-                    }
-                    .addOnFailureListener { e ->
-                        Log.e("ChatVM", "Ошибка удаления сообщений группы", e)
-                        onError(e.localizedMessage ?: "Ошибка удаления сообщений группы")
-                    }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                BackendApi.clearCloudChatMessages(chatId, deleteChat = true)
+                participantIds.forEach { memberUid ->
+                    runCatching { removeUserChatIndex(memberUid, chatId) }
+                        .onFailure { Log.e("ChatVM", "Ошибка удаления userChats/$memberUid/$chatId", it) }
+                }
+                repository.clearChatHistoryLocally(chatId)
+                withContext(Dispatchers.Main) { onSuccess() }
+            } catch (error: Exception) {
+                Log.e("ChatVM", "Ошибка удаления группы через Cloud Chat", error)
+                withContext(Dispatchers.Main) {
+                    onError(error.localizedMessage ?: "Ошибка удаления группы")
+                }
             }
-            .addOnFailureListener { e ->
-                Log.e("ChatVM", "Ошибка чтения сообщений группы", e)
-                onError(e.localizedMessage ?: "Ошибка чтения сообщений группы")
-            }
+        }
     }
 
     fun subscribeToPublicChannel(chatId: String, myUid: String, onSuccess: () -> Unit, onError: (String) -> Unit = {}) {
@@ -2792,8 +3060,8 @@ data class GroupMemberUi(
     val isAdmin: Boolean,
     val isModerator: Boolean,
     val verification: com.dan1eidtj.data.VerificationInfo = com.dan1eidtj.data.VerificationInfo(),
-    // Глобальный ранг юзера в приложении (rank в users/{uid}), НЕ путать с isOwner/
-    // isAdmin/isModerator выше — те про права внутри конкретного чата.
+
+
     val globalRank: com.dan1eidtj.data.Rank = com.dan1eidtj.data.Rank.USER,
     val memberTag: String? = null,
     val emojiStatus: String? = null,

@@ -16,6 +16,9 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox_table WHERE ownerUid = :uid AND state != 'FAILED' ORDER BY createdAt ASC")
     suspend fun getActive(uid: String): List<OutboxEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM outbox_table WHERE ownerUid = :uid AND chatId = :chatId)")
+    suspend fun hasAnyForChat(uid: String, chatId: String): Boolean
+
     @Query("SELECT * FROM outbox_table WHERE ownerUid = :uid AND chatId = :chatId ORDER BY createdAt ASC")
     fun observeForChat(uid: String, chatId: String): Flow<List<OutboxEntity>>
 
@@ -24,6 +27,9 @@ interface OutboxDao {
 
     @Query("UPDATE outbox_table SET state = :state, attempts = :attempts WHERE id = :id")
     suspend fun updateState(id: String, state: String, attempts: Int)
+
+    @Query("UPDATE outbox_table SET filesJson = :filesJson WHERE id = :id")
+    suspend fun updateFilesJson(id: String, filesJson: String)
 
     @Query("UPDATE outbox_table SET lastError = :error WHERE id = :id")
     suspend fun updateError(id: String, error: String?)

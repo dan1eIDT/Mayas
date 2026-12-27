@@ -17,9 +17,11 @@ android {
     defaultConfig {
         applicationId = "com.dan1eidtj.mayas"
         minSdk = 24
-        versionCode = 8
-        versionName = "1.3.2"
+        versionCode = 9
+        versionName = "1.4"
         multiDexEnabled = true
+
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         val properties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
         if (localPropertiesFile.exists()) {
@@ -34,7 +36,20 @@ android {
         buildConfigField("String", "SUPABASE_URL", "\"${properties.getProperty("supabaseUrlP")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${properties.getProperty("supabaseKeyP")}\"")
     }
-    buildTypes { release { isMinifyEnabled = false } }
+
+    androidResources { localeFilters += listOf("ru", "en") }
+
+    buildTypes {
+        release {
+
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -65,6 +80,9 @@ dependencies {
     implementation(libs.firebase.storage)
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.analytics)
+    implementation(libs.firebase.appcheck)
+    implementation(libs.firebase.appcheck.playintegrity)
+    debugImplementation(libs.firebase.appcheck.debug)
 
     // Compose — один BOM
     implementation(platform(libs.androidx.compose.bom))

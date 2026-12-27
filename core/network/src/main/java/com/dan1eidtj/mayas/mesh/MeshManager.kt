@@ -139,13 +139,13 @@ object MeshManager {
         reevaluate()
     }
 
-    /** Called by the process lifecycle observer. The service stays alive when the UI leaves foreground. */
+
     fun onAppForegroundChanged(isForeground: Boolean) {
         appInForeground = isForeground
         if (isForeground && initialized) reevaluate()
     }
 
-    /** Called by MeshForegroundService only after startForeground() has succeeded. */
+
     fun onForegroundServiceReady(): Boolean {
         val accepted = synchronized(lock) {
             serviceStartRequested = false
@@ -166,7 +166,7 @@ object MeshManager {
         return accepted
     }
 
-    /** Called when Android destroys the service, including after an unexpected stop. */
+
     fun onForegroundServiceStopped() {
         val shouldReevaluate = synchronized(lock) {
             serviceStopRequested = false
@@ -176,8 +176,8 @@ object MeshManager {
         }
         _state.update { it.copy(backgroundServiceActive = false) }
         if (running) stopInternal()
-        // Re-evaluate even after an intentional stop: the user may have re-enabled
-        // Mesh while Android was still processing the previous stop request.
+
+
         if (shouldReevaluate) {
             scope.launch {
                 delay(750L)
@@ -225,7 +225,7 @@ object MeshManager {
         )
     }
 
-    /** Generate/register the current device key after Firebase authentication changes. */
+
     fun refreshIdentity() {
         if (!initialized) return
         val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
@@ -248,8 +248,8 @@ object MeshManager {
         }
         if (!shouldRegister) return
 
-        // Android Keystore key generation may be slow on first use; never do it on
-        // the UI thread from an AuthVM snapshot callback.
+
+
         scope.launch(Dispatchers.IO) {
             val publicKey = runCatching { MeshIdentityCrypto.publicKeyBase64(uid, meshId) }
                 .onFailure { Log.e(TAG, "Unable to create Mesh device identity key", it) }
@@ -474,8 +474,8 @@ object MeshManager {
         )
         if (!queuePendingDirectMessage(queued)) return false
         synchronized(lock) { seen[messageId] = true }
-        // Persist the outgoing history before the first payload is sent. The retry
-        // queue is already durable, so the message can be resent after a process restart.
+
+
         appendMessage(
             MeshMessage(
                 id = messageId,
@@ -571,8 +571,8 @@ object MeshManager {
 
     private fun hasInternet(cm: ConnectivityManager): Boolean {
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        // Do not require Android's VALIDATED flag here: working connections behind
-        // VPN/private DNS/carrier filtering may fail the OS probe but still reach Firebase.
+
+
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
@@ -615,8 +615,8 @@ object MeshManager {
             return
         }
 
-        // Starting a foreground service from the background is restricted on modern
-        // Android versions. Defer a missing service until the user opens Mayas again.
+
+
         if (!foregroundServiceRunning) {
             if (!appInForeground) {
                 _state.update {
@@ -1051,8 +1051,8 @@ object MeshManager {
             put("dstUid", peerUid)
             put("nonce", nonce)
         })
-        // Retry lost challenges/proofs as well as missing-key reads. A newer challenge
-        // replaces this nonce, preventing an older timeout from starting a parallel retry.
+
+
         scope.launch {
             delay(4_000L)
             val stillPending = synchronized(lock) {
@@ -1177,8 +1177,8 @@ object MeshManager {
                     prefs.saveTrustedMeshPublicKey(uid, meshId, key)
                     callback(key)
                 } else {
-                    // A successful server read without this device key is a revocation/missing
-                    // registration, so do not silently accept an older local copy.
+
+
                     prefs.removeTrustedMeshPublicKey(uid, meshId)
                     callback(null)
                 }
@@ -1247,7 +1247,7 @@ object MeshManager {
         val packetDstUid = packet.optString("dstUid")
         val peer = _state.value.peers.firstOrNull { it.endpointId == fromEndpoint } ?: return
 
-        // Reject malformed or oversized payloads before they enter the relay queue.
+
         if (!MeshProtocol.isValidMessageEnvelope(
                 id = id,
                 src = src,
@@ -1261,16 +1261,16 @@ object MeshManager {
             (packetDstUid.isNotBlank() && !MeshProtocol.isValidAccountUid(packetDstUid))
         ) return
 
-        // A direct packet must identify the connected peer as its source. Relayed
-        // packets identify the immediate relay in `via`; accept legacy relays without
-        // that field for compatibility with older Mayas Mesh clients.
+
+
+
         val via = packet.optString("via")
         if (hopsFromPacket == 0 && src != peer.meshId) return
         if (hopsFromPacket > 0 && via.isNotBlank() && via != peer.meshId) return
 
         if (privateChat) {
             val currentUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-            // Local chat messages require a direct, connected Mayas account and are never relayed.
+
             if (!peer.identityVerified || dst == BROADCAST || dst != prefs.ownId || ttl != 1 || hopsFromPacket != 0 ||
                 peer.mayasUid.isNullOrBlank() || packetSrcUid != peer.mayasUid ||
                 packetDstUid.isBlank() || packetDstUid != currentUid ||
@@ -1283,8 +1283,8 @@ object MeshManager {
             if (seen.containsKey(id)) false else { seen[id] = true; true }
         }
         if (!fresh) {
-            // A recipient may have saved the message but the sender could have lost
-            // its ACK. Re-ack duplicates instead of causing endless retransmissions.
+
+
             if (privateChat && dst == prefs.ownId) sendDirectAcknowledgement(fromEndpoint, id)
             return
         }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -621,8 +622,8 @@ fun ChatScreen(
     val chatTheme = chatVM.chatTheme
     val userWallpaper = authVM.userData["wallpaper"] ?: "default"
 
-    // Only the built-in dark wallpapers use light foreground text. Unknown/custom
-    // wallpaper IDs fall back to the active Mayas text palette instead of white.
+
+
     val wallpaperUsesLightText = userWallpaper in setOf(
         "dark_mesh", "abstract_blue", "geometric", "stars"
     )
@@ -660,46 +661,9 @@ fun ChatScreen(
         }
     }
 
-    val directMeshMessages = remember(meshState.messages, chatVM.partnerUid, chatVM.isGroupChat, chatVM.chatType, myUid, authVM.userData["name"]) {
-        val activePartnerUid = chatVM.partnerUid
-        if (activePartnerUid.isBlank() || chatVM.isGroupChat || chatVM.chatType != "DIRECT") {
-            emptyList()
-        } else {
-            meshState.messages.asSequence()
-                .filter { message ->
-                    message.privateChat && (
-                            (message.outgoing && message.srcUid == myUid && message.dstUid == activePartnerUid) ||
-                                    (!message.outgoing && message.srcUid == activePartnerUid && message.dstUid == myUid)
-                            )
-                }
-                .map { message ->
-                    val outgoing = message.outgoing
-                    Message(
-                        id = "mesh:${message.id}",
-                        senderId = if (outgoing) myUid else activePartnerUid,
-                        senderName = if (outgoing) authVM.userData["name"].orEmpty().ifBlank { "Вы" } else message.srcName,
-                        text = message.text,
-                        timestamp = java.util.Date(message.timestamp),
-                        readBy = listOf(if (outgoing) myUid else activePartnerUid),
-                        replyToText = message.replyToText,
-                        replyToName = message.replyToName,
-                        isPremium = false,
-                        messageStyle = null,
-                        messageEffect = null,
-                        status = if (outgoing) {
-                            when {
-                                message.deliveryFailed -> -1
-                                message.delivered -> 2
-                                else -> 0
-                            }
-                        } else 1,
-                        transport = "MESH",
-                        meshIdentityVerified = message.identityVerified
-                    )
-                }
-                .toList()
-        }
-    }
+
+
+    val directMeshMessages = emptyList<Message>()
     val messages = remember(chatVM.messages, chatVM.pendingMessages, directMeshMessages) {
         val confirmedIds = chatVM.messages.asSequence().map { it.id }.toHashSet()
         (chatVM.messages + chatVM.pendingMessages.filterNot { it.id in confirmedIds } + directMeshMessages)
@@ -707,7 +671,13 @@ fun ChatScreen(
             .sortedBy { it.timestamp?.time ?: Long.MAX_VALUE }
             .reversed()
     }
-    val outboxItems = remember(chatVM.outbox) { chatVM.outbox.distinctBy { it.id }.asReversed() }
+
+
+
+
+    val outboxItems = remember(chatVM.outbox, messages) {
+        OutboxPresentation.visibleItems(chatVM.outbox, messages)
+    }
     var input by remember { mutableStateOf("") }
     var isMessageSendPending by remember(chatId) { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -726,12 +696,10 @@ fun ChatScreen(
     var editingMessage by remember { mutableStateOf<Message?>(null) }
     var meshInfoMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     var preferMeshTransport by remember(chatId) { mutableStateOf(false) }
-    val meshPartnerUid = chatVM.partnerUid
-    val meshModeEligible = !chatVM.isGroupChat && chatVM.chatType == "DIRECT" &&
-            meshPartnerUid.isNotBlank() && !chatVM.isDirectMessageBlocked
-    val meshPeerAvailable = meshModeEligible && meshState.isActive &&
-            meshState.peers.any { it.mayasUid == meshPartnerUid && it.identityVerified }
-    val sendViaMesh = meshPeerAvailable && (!meshState.hasInternet || preferMeshTransport) && editingMessage == null
+
+
+    val meshPeerAvailable = false
+    val sendViaMesh = false
     meshInfoMessageId?.let { shownId ->
         val info = meshState.messages.firstOrNull { "mesh:${it.id}" == shownId }
         if (info != null) {
@@ -753,6 +721,7 @@ fun ChatScreen(
     val postForbiddenText = stringResource(R.string.only_admins_can_post)
     val messageSendBlockedText = stringResource(R.string.message_send_blocked)
     val messageSendFailedText = stringResource(R.string.message_send_failed)
+    val signalChatRemovedSendText = stringResource(R.string.signal_chat_removed_send_blocked)
     val blockActionFailedText = stringResource(R.string.block_action_failed)
 
     val chatTitle = if (chatVM.partnerName == "Группа") "" else chatVM.partnerName
@@ -859,6 +828,20 @@ fun ChatScreen(
 
     var showReactionLimit by remember { mutableStateOf(false) }
     var reactorsFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var commentsFor by remember { mutableStateOf<String?>(null) }
+    var focusComment by remember { mutableStateOf<String?>(null) }
+    var showDiscussionPicker by remember { mutableStateOf(false) }
+    var showChannelManage by remember { mutableStateOf(false) }
+    var showCreatePoll by remember { mutableStateOf(false) }
+    LaunchedEffect(SharedContentManager.pendingCommentId, scrollToMessageId) {
+        val commentId = SharedContentManager.pendingCommentId
+        if (commentId != null && scrollToMessageId != null) {
+            SharedContentManager.pendingCommentId = null
+            focusComment = commentId
+            commentsFor = scrollToMessageId
+        }
+    }
+    val commentsScope = androidx.compose.runtime.rememberCoroutineScope()
 
     fun handleReactionToggle(messageId: String, emoji: String) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -918,8 +901,8 @@ fun ChatScreen(
     val chatProfileGlow = chatVM.partnerProfileGlow ?: "purple"
     val chatEmoji = chatVM.partnerEmoji
 
-    // Переход из профиля (вкладка "Закреплённые") с конкретным сообщением — как только
-    // список сообщений реально загрузился, проматываем к нему один раз.
+
+
     var didScrollToTarget by remember(chatId, scrollToMessageId) { mutableStateOf(false) }
 
     var effectsInitialized by remember(chatId) { mutableStateOf(false) }
@@ -1029,6 +1012,7 @@ fun ChatScreen(
     var showThemePicker by remember { mutableStateOf(false) }
     var showClearChatConfirm by remember { mutableStateOf(false) }
     var showBlockUserConfirm by remember { mutableStateOf(false) }
+    var showSignalResetConfirm by remember(chatId) { mutableStateOf(false) }
     var showChatTimerPicker by remember { mutableStateOf(false) }
 
 
@@ -1118,15 +1102,69 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty() && messages.size > 1) {
-            val lastMsg = messages.first()
-            if (lastMsg.senderId != myUid) {
-                playMessageSound()
+
+
+
+
+
+
+
+    var stickToBottom by remember(chatId) { mutableStateOf(true) }
+    var newBelowCount by remember(chatId) { mutableIntStateOf(0) }
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            Triple(
+                listState.isScrollInProgress,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset
+            )
+        }.collect { (scrolling, index, offset) ->
+            val atBottom = index == 0 && offset <= 60
+            if (atBottom) {
+                stickToBottom = true
+                newBelowCount = 0
+            } else if (scrolling) {
+                stickToBottom = false
             }
-            if (listState.firstVisibleItemIndex <= 2) {
-                listState.animateScrollToItem(0)
+        }
+    }
+
+    var initialScrollDone by remember(chatId) { mutableStateOf(false) }
+    var lastNewestId by remember(chatId) { mutableStateOf<String?>(null) }
+    var lastOutboxCount by remember(chatId) { mutableIntStateOf(0) }
+    LaunchedEffect(messages.firstOrNull()?.id, outboxItems.size, chatVM.messagesLoaded) {
+        if (!chatVM.messagesLoaded) return@LaunchedEffect
+        val newest = messages.firstOrNull()
+        val outboxGrew = outboxItems.size > lastOutboxCount
+        lastOutboxCount = outboxItems.size
+
+        if (!initialScrollDone) {
+
+            initialScrollDone = true
+            lastNewestId = newest?.id
+            if (scrollToMessageId.isNullOrBlank()) {
+                listState.scrollToItem(0)
+                stickToBottom = true
             }
+            return@LaunchedEffect
+        }
+
+        val newestChanged = newest != null && newest.id != lastNewestId
+        val added = if (!newestChanged) 0 else {
+            val oldIndex = messages.indexOfFirst { it.id == lastNewestId }
+            if (oldIndex < 0) 1 else oldIndex
+        }
+        lastNewestId = newest?.id ?: lastNewestId
+
+        val fromOthers = added > 0 && newest != null && newest.senderId != myUid
+        val fromMe = (added > 0 && newest?.senderId == myUid) || outboxGrew
+        if (fromOthers) playMessageSound()
+
+        if (stickToBottom || fromMe) {
+            stickToBottom = true
+            listState.animateScrollToItem(0)
+        } else if (fromOthers) {
+            newBelowCount += added
         }
     }
 
@@ -1149,7 +1187,7 @@ fun ChatScreen(
         }
     }
 
-    // Тап по #хештегу в канале/группе: открываем поиск по чату и прыгаем к первому совпадению.
+
     var autoJumpToFirst by remember(chatId) { mutableStateOf(false) }
     LaunchedEffect(chatVM.searchResults, chatVM.isSearching, autoJumpToFirst) {
         if (!autoJumpToFirst || chatVM.isSearching) return@LaunchedEffect
@@ -1376,9 +1414,9 @@ fun ChatScreen(
                                                     )
                                                 }
 
-                                                // Верификация — независима от Premium, показывается
-                                                // и для юзеров, и для каналов (chatVM.isGroupChat не
-                                                // фильтрует канал, только группы без верификации).
+
+
+
                                                 if (chatVM.partnerVerification.verified) {
                                                     Spacer(Modifier.width(4.dp))
                                                     VerificationBadge(
@@ -1474,20 +1512,41 @@ fun ChatScreen(
                                         onDismissRequest = { expanded = false },
                                         modifier = Modifier.background(surfaceColor)
                                     ) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.clear_chat), color = textPrimaryColor) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    Icons.Default.Delete,
-                                                    null,
-                                                    tint = MayasTheme.ErrorRed
-                                                )
-                                            },
-                                            onClick = {
-                                                expanded = false
-                                                showClearChatConfirm = true
+                                        if (chatVM.chatType == "DIRECT" && !chatVM.isGroupChat) {
+                                            val encryptionStatusLabel = when (chatVM.chatEncryptionMode) {
+                                                com.dan1eidtj.mayas.crypto.ChatEncryptionMode.LEGACY -> R.string.cloud_chat_status
+                                                com.dan1eidtj.mayas.crypto.ChatEncryptionMode.UNSUPPORTED -> R.string.signal_chat_removed_status
                                             }
-                                        )
+                                            val statusLabel = encryptionStatusLabel
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(statusLabel), color = textPrimaryColor) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Default.Cloud,
+                                                        null,
+                                                        tint = MayasTheme.Accent
+                                                    )
+                                                },
+                                                enabled = false,
+                                                onClick = {}
+                                            )
+                                        }
+                                        if (chatVM.chatEncryptionMode == com.dan1eidtj.mayas.crypto.ChatEncryptionMode.LEGACY) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.clear_chat), color = textPrimaryColor) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Default.Delete,
+                                                        null,
+                                                        tint = MayasTheme.ErrorRed
+                                                    )
+                                                },
+                                                onClick = {
+                                                    expanded = false
+                                                    showClearChatConfirm = true
+                                                }
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.block_user), color = textPrimaryColor) },
                                             leadingIcon = {
@@ -1531,28 +1590,60 @@ fun ChatScreen(
                                                 onClick = { expanded = false; showThemePicker = true }
                                             )
                                         }
-                                        DropdownMenuItem(
-                                            text = {
-                                                val current = chatVM.chatDisappearingTimerSec
-                                                Text(
-                                                    if (current > 0) stringResource(R.string.timer_menu_label_active, formatTimerDuration(current))
-                                                    else stringResource(R.string.disappearing_timer_bare_label),
-                                                    color = textPrimaryColor
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    Icons.Outlined.Timer,
-                                                    null,
-                                                    tint = MayasTheme.Accent
-                                                )
-                                            },
-                                            onClick = { expanded = false; showChatTimerPicker = true }
-                                        )
+                                        if (chatVM.chatEncryptionMode == com.dan1eidtj.mayas.crypto.ChatEncryptionMode.LEGACY) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    val current = chatVM.chatDisappearingTimerSec
+                                                    Text(
+                                                        if (current > 0) stringResource(R.string.timer_menu_label_active, formatTimerDuration(current))
+                                                        else stringResource(R.string.disappearing_timer_bare_label),
+                                                        color = textPrimaryColor
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Outlined.Timer,
+                                                        null,
+                                                        tint = MayasTheme.Accent
+                                                    )
+                                                },
+                                                onClick = { expanded = false; showChatTimerPicker = true }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         )
+
+                        AnimatedVisibility(visible = chatVM.signalChatResetRequired) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MayasTheme.ErrorRed.copy(alpha = 0.16f))
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Warning, null, tint = MayasTheme.ErrorRed, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    stringResource(R.string.signal_chat_removed_banner),
+                                    color = textPrimaryColor,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    enabled = !chatVM.signalChatResetBusy,
+                                    onClick = { showSignalResetConfirm = true }
+                                ) {
+                                    Text(
+                                        stringResource(R.string.signal_chat_reset_action),
+                                        color = MayasTheme.Accent,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
 
                         AnimatedVisibility(visible = currentPinned != null) {
                             Column {
@@ -1631,13 +1722,13 @@ fun ChatScreen(
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        if (chatVM.messagesLoaded && messages.isEmpty()) {
+                        if (chatVM.messagesLoaded && messages.isEmpty() && outboxItems.isEmpty()) {
                             ChatEmptyState(
                                 textColor = textPrimaryColor,
                                 hintColor = textSecondaryColor,
                                 modifier = Modifier.align(Alignment.Center)
                             )
-                        } else if (!chatVM.messagesLoaded && messages.isEmpty()) {
+                        } else if (!chatVM.messagesLoaded && messages.isEmpty() && outboxItems.isEmpty()) {
                             CircularProgressIndicator(
                                 modifier = Modifier.align(Alignment.Center).size(28.dp),
                                 strokeWidth = 2.5.dp,
@@ -1665,7 +1756,7 @@ fun ChatScreen(
                         ) {
                             itemsIndexed(
                                 outboxItems,
-                                key = { _, item -> "outbox_" + item.id }
+                                key = { _, item -> "pending-outbox:" + item.id }
                             ) { _, item ->
                                 OutboxBubble(
                                     item = item,
@@ -1678,7 +1769,7 @@ fun ChatScreen(
                                     modifier = Modifier.animateItem()
                                 )
                             }
-                            itemsIndexed(messages, key = { _, msg -> msg.id }) { index, msg ->
+                            itemsIndexed(messages, key = { _, msg -> "chat-message:" + msg.id }) { index, msg ->
                                 val olderMsg = messages.getOrNull(index + 1)
                                 val dateSeparatorLabel = remember(msg.timestamp, olderMsg?.timestamp) {
                                     if (olderMsg == null || !isSameDay(msg.timestamp, olderMsg.timestamp)) {
@@ -2265,7 +2356,16 @@ fun ChatScreen(
                                                                 )
                                                             }
 
-                                                            if (!msg.text.isNullOrBlank()) {
+                                                            if (msg.type == "POLL") {
+                                                                PollBlock(
+                                                                    chatId = chatId,
+                                                                    postId = msg.id,
+                                                                    content = msg.text.orEmpty(),
+                                                                    votes = msg.pollVotes,
+                                                                    myUid = myUid.orEmpty(),
+                                                                    textColor = if (isMe) bubbleMineTextColor else textPrimaryColor
+                                                                )
+                                                            } else if (!msg.text.isNullOrBlank()) {
                                                                 val customTextColor = FrameStyles.registry[messageStyle]?.textColor ?: when (messageStyle) {
                                                                     MessageStyle.ICE -> Color(0xFF006064)
                                                                     MessageStyle.MATRIX -> MayasTheme.GlowLime
@@ -2335,10 +2435,10 @@ fun ChatScreen(
                                                                         ).firstOrNull()?.let { annotation ->
                                                                             val tag = "#" + annotation.item
                                                                             if (chatVM.chatType == "DIRECT") {
-                                                                                // ЛС -> глобальный поиск
+
                                                                                 onOpenGlobalSearch(tag)
                                                                             } else {
-                                                                                // Канал/группа -> поиск внутри чата
+
                                                                                 searchQuery = tag
                                                                                 searchResultIndex = 0
                                                                                 showSearch = true
@@ -2350,6 +2450,11 @@ fun ChatScreen(
                                                                         if (msg.transport != "MESH") selectedMessage = msg else meshInfoMessageId = msg.id
                                                                     }
                                                                 )
+                                                            }
+                                                            if (msg.type == MessageType.TEXT) {
+                                                                firstLink(msg.text)?.let { link ->
+                                                                    LinkPreviewCard(link, if (isMe) bubbleMineTextColor else textPrimaryColor)
+                                                                }
                                                             }
                                                         }
 
@@ -2512,6 +2617,15 @@ fun ChatScreen(
                                                             }
                                                         }
                                                     }
+                                                    if (chatVM.commentsEnabled && msg.id.isNotBlank() && msg.messageState != MessageState.SCHEDULED) {
+                                                        TextButton(onClick = { commentsFor = msg.id }) {
+                                                            Text(
+                                                                stringResource(R.string.comments_open, msg.commentCount),
+                                                                color = accentColor,
+                                                                fontSize = 13.sp
+                                                            )
+                                                        }
+                                                    }
                                                     if (msg.reactions.isNotEmpty()) {
                                                         val chipsSecondary = FrameStyles.registry[messageStyle]?.textColor?.copy(alpha = 0.6f) ?: if (isMe) bubbleMineTextColor.copy(alpha = 0.7f) else timeColor
                                                         MessageReactionChips(
@@ -2659,6 +2773,67 @@ fun ChatScreen(
                                                                 Toast.LENGTH_SHORT
                                                             ).show()
                                                             selectedMessage = null
+                                                        }
+                                                    )
+                                                }
+                                                if (chatVM.chatType == "CHANNEL" && (
+                                                        chatVM.chatOwnerId == myUid ||
+                                                            chatVM.chatAdminPermissions[myUid]?.get("canEditInfo") == true
+                                                        )
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                stringResource(
+                                                                    if (chatVM.commentsEnabled) R.string.comments_disable
+                                                                    else R.string.comments_enable
+                                                                ),
+                                                                color = textPrimaryColor
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            val enabled = !chatVM.commentsEnabled
+                                                            selectedMessage = null
+                                                            commentsScope.launch {
+                                                                try {
+                                                                    com.dan1eidtj.data.BackendApi.setCommentsEnabled(chatId, enabled)
+                                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                                    throw e
+                                                                } catch (e: Exception) {
+                                                                    Toast.makeText(context, R.string.comments_failed, Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                                if (chatVM.chatType == "CHANNEL" && (
+                                                        chatVM.chatOwnerId == myUid ||
+                                                            chatVM.chatAdminPermissions[myUid]?.values?.contains(true) == true
+                                                        )
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.manage_title), color = textPrimaryColor) },
+                                                        onClick = {
+                                                            selectedMessage = null
+                                                            showChannelManage = true
+                                                        }
+                                                    )
+                                                }
+                                                if (chatVM.chatType == "CHANNEL" && chatVM.chatOwnerId == myUid) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.discussion_title), color = textPrimaryColor) },
+                                                        onClick = {
+                                                            selectedMessage = null
+                                                            showDiscussionPicker = true
+                                                        }
+                                                    )
+                                                }
+                                                if (chatVM.discussionInviteCode.isNotEmpty()) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.discussion_open), color = textPrimaryColor) },
+                                                        onClick = {
+                                                            selectedMessage = null
+                                                            SharedContentManager.pendingInviteCode = chatVM.discussionInviteCode
                                                         }
                                                     )
                                                 }
@@ -3031,6 +3206,10 @@ fun ChatScreen(
                                                             messageId = editTarget.id,
                                                             newText = textToSave,
                                                             onError = { reason ->
+                                                                if (editingMessage == null && input.isBlank()) {
+                                                                    editingMessage = editTarget
+                                                                    input = textToSave
+                                                                }
                                                                 val message = if (reason == "forbidden") editForbiddenText else editFailedText
                                                                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                                             }
@@ -3062,37 +3241,39 @@ fun ChatScreen(
                                                         }
                                                         return
                                                     }
-                                                    chatVM.sendMessage(
-                                                        chatId = chatId,
-                                                        text = textToSend,
-                                                        replyText = if (!replyMessage?.text.isNullOrBlank()) replyMessage?.text else if (!replyMessage?.mediaUrls.isNullOrEmpty()) albumMessageFallback else if (replyMessage?.mediaUrl != null) photoMessageFallback else if (replyMessage?.circleVideoUrl != null) circleVideoMessageFallback else if (replyMessage?.voiceUrl != null) voiceMessageFallback else null,
-                                                        replyName = if (replyMessage == null) null
-                                                        else if (replyMessage?.senderId == myUid) youLabel
-                                                        else if (replyMessage?.senderName == "Система" || replyMessage?.senderName == "Mayas") "Система"
-                                                        else if (chatVM.isGroupChat) replyMessage?.senderName
-                                                        else chatTitle,
-                                                        timerOverrideSec = pendingTimerOverrideSec,
-                                                        silent = silent,
-                                                        effect = effect,
-                                                        onSuccess = {
-                                                            isMessageSendPending = false
-                                                            if (input == textToSend) {
-                                                                input = ""
-                                                                replyMessage = null
-                                                                pendingTimerOverrideSec = null
-                                                                chatVM.clearDraftNow(chatId)
+                                                    val replyTextToSend = replyTextOf()
+                                                    val replyNameToSend = replyNameOf()
+                                                    val timerToSend = pendingTimerOverrideSec
+
+                                                    fun submitText() {
+                                                        val replyToRestore = replyMessage
+                                                        input = ""
+                                                        replyMessage = null
+                                                        pendingTimerOverrideSec = null
+                                                        chatVM.clearDraftNow(chatId)
+                                                        chatVM.sendMessage(
+                                                            chatId = chatId,
+                                                            text = textToSend,
+                                                            replyText = replyTextToSend,
+                                                            replyName = replyNameToSend,
+                                                            timerOverrideSec = timerToSend,
+                                                            silent = silent,
+                                                            effect = effect,
+                                                            onError = { reason ->
+                                                                input = if (input.isBlank()) textToSend else textToSend + "\n" + input
+                                                                if (replyMessage == null) replyMessage = replyToRestore
+                                                                if (pendingTimerOverrideSec == null) pendingTimerOverrideSec = timerToSend
+                                                                val message = when (reason) {
+                                                                    "blocked" -> messageSendBlockedText
+                                                                    "forbidden" -> postForbiddenText
+                                                                    "unsupported_chat_encryption" -> signalChatRemovedSendText
+                                                                    else -> messageSendFailedText
+                                                                }
+                                                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                                             }
-                                                        },
-                                                        onError = { reason ->
-                                                            isMessageSendPending = false
-                                                            val message = when (reason) {
-                                                                "blocked" -> messageSendBlockedText
-                                                                "forbidden" -> postForbiddenText
-                                                                else -> messageSendFailedText
-                                                            }
-                                                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    )
+                                                        )
+                                                    }
+                                                    submitText()
                                                 }
 
                                                 Box {
@@ -3241,7 +3422,10 @@ fun ChatScreen(
                 )
 
                 val showScrollDown by remember {
-                    derivedStateOf { listState.firstVisibleItemIndex > 3 }
+                    derivedStateOf {
+                        listState.firstVisibleItemIndex > 3 ||
+                            (newBelowCount > 0 && listState.firstVisibleItemIndex > 0)
+                    }
                 }
 
                 AnimatedVisibility(
@@ -3259,7 +3443,17 @@ fun ChatScreen(
                         modifier = Modifier.size(45.dp),
                         shape = CircleShape
                     ) {
-                        Icon(Icons.Default.KeyboardArrowDown, null, tint = textPrimaryColor)
+                        if (newBelowCount > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge { Text(if (newBelowCount > 99) "99+" else newBelowCount.toString()) }
+                                }
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowDown, null, tint = textPrimaryColor)
+                            }
+                        } else {
+                            Icon(Icons.Default.KeyboardArrowDown, null, tint = textPrimaryColor)
+                        }
                     }
                 }
             }
@@ -3337,6 +3531,44 @@ fun ChatScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { showClearChatConfirm = false }) {
+                        Text(stringResource(com.dan1eidtj.mayas.ui.R.string.cancel), color = textSecondaryColor)
+                    }
+                }
+            )
+        }
+
+        if (showSignalResetConfirm) {
+            val resetFailedText = stringResource(R.string.signal_chat_reset_failed)
+            AlertDialog(
+                onDismissRequest = { showSignalResetConfirm = false },
+                containerColor = surfaceColor,
+                title = {
+                    Text(stringResource(R.string.signal_chat_reset_title), color = textPrimaryColor)
+                },
+                text = {
+                    Text(stringResource(R.string.signal_chat_reset_description), color = textSecondaryColor)
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !chatVM.signalChatResetBusy,
+                        onClick = {
+                            showSignalResetConfirm = false
+                            chatVM.resetSignalChat(
+                                chatId = chatId,
+                                onError = { reason ->
+                                    Log.e("ChatScreen", "Signal chat reset failed: $reason")
+                                    Toast.makeText(context, resetFailedText, Toast.LENGTH_LONG).show()
+                                }
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MayasTheme.Accent,
+                            contentColor = MayasTheme.OnAccent
+                        )
+                    ) { Text(stringResource(R.string.signal_chat_reset_confirm)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showSignalResetConfirm = false }) {
                         Text(stringResource(com.dan1eidtj.mayas.ui.R.string.cancel), color = textSecondaryColor)
                     }
                 }
@@ -3461,33 +3693,37 @@ fun ChatScreen(
                             return@ScheduleSendDialog
                         }
                         val textToSend = input
-                        isMessageSendPending = true
-                        chatVM.sendMessage(
-                            chatId = chatId,
-                            text = textToSend,
-                            replyText = if (!replyMessage?.text.isNullOrBlank()) replyMessage?.text else if (!replyMessage?.mediaUrls.isNullOrEmpty()) albumMessageFallback else if (replyMessage?.mediaUrl != null) photoMessageFallback else if (replyMessage?.circleVideoUrl != null) circleVideoMessageFallback else if (replyMessage?.voiceUrl != null) voiceMessageFallback else null,
-                            replyName = if (replyMessage == null) null
-                            else if (replyMessage?.senderId == myUid) youLabel
-                            else if (replyMessage?.senderName == "Система" || replyMessage?.senderName == "Mayas") "Система"
-                            else if (chatVM.isGroupChat) replyMessage?.senderName
-                            else chatTitle,
-                            timerOverrideSec = pendingTimerOverrideSec,
-                            scheduledFor = scheduledDate,
-                            onSuccess = {
-                                isMessageSendPending = false
-                                if (input == textToSend) {
-                                    input = ""
-                                    replyMessage = null
-                                    pendingTimerOverrideSec = null
-                                    chatVM.clearDraftNow(chatId)
+                        val replyTextToSend = replyTextOf()
+                        val replyNameToSend = replyNameOf()
+                        val timerToSend = pendingTimerOverrideSec
+
+                        fun submitScheduledText() {
+                            val replyToRestore = replyMessage
+                            input = ""
+                            replyMessage = null
+                            pendingTimerOverrideSec = null
+                            chatVM.clearDraftNow(chatId)
+                            chatVM.sendMessage(
+                                chatId = chatId,
+                                text = textToSend,
+                                replyText = replyTextToSend,
+                                replyName = replyNameToSend,
+                                timerOverrideSec = timerToSend,
+                                scheduledFor = scheduledDate,
+                                onError = { reason ->
+                                    input = if (input.isBlank()) textToSend else textToSend + "\n" + input
+                                    if (replyMessage == null) replyMessage = replyToRestore
+                                    if (pendingTimerOverrideSec == null) pendingTimerOverrideSec = timerToSend
+                                    val message = when (reason) {
+                                        "blocked" -> messageSendBlockedText
+                                        "unsupported_chat_encryption" -> signalChatRemovedSendText
+                                        else -> messageSendFailedText
+                                    }
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                 }
-                            },
-                            onError = { reason ->
-                                isMessageSendPending = false
-                                val message = if (reason == "blocked") messageSendBlockedText else messageSendFailedText
-                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                            }
-                        )
+                            )
+                        }
+                        submitScheduledText()
                     }
                     showScheduleDialog = false
                 }
@@ -3616,8 +3852,33 @@ fun ChatScreen(
                     showAttachSheet = false
                     openCircleRecorder(false)
                 },
-                onDismiss = { showAttachSheet = false }
+                onDismiss = { showAttachSheet = false },
+                onCreatePoll = if (chatVM.chatType == "CHANNEL") {
+                    {
+                        showAttachSheet = false
+                        showCreatePoll = true
+                    }
+                } else null
             )
+        }
+
+        commentsFor?.let { postId ->
+            CommentsSheet(chatId = chatId, postId = postId, focusCommentId = focusComment, onDismiss = {
+                commentsFor = null
+                focusComment = null
+            })
+        }
+
+        if (showCreatePoll) {
+            CreatePollDialog(chatId = chatId, onDismiss = { showCreatePoll = false })
+        }
+
+        if (showChannelManage) {
+            ChannelManageDialog(chatId = chatId, onDismiss = { showChannelManage = false })
+        }
+
+        if (showDiscussionPicker) {
+            DiscussionPicker(chatId = chatId, onDismiss = { showDiscussionPicker = false })
         }
 
         reactorsFor?.let { (messageId, emoji) ->

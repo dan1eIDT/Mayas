@@ -52,15 +52,15 @@ object MayasTheme {
 
 
 
-    // Compatibility aliases for older screens. Keep them palette-backed so legacy
-    // components follow the currently selected Mayas theme as well.
+
+
     val Accent2: Color @Composable @ReadOnlyComposable get() = colors.accentLight
     val ErrorRed: Color @Composable @ReadOnlyComposable get() = colors.error
     val RedAccent: Color @Composable @ReadOnlyComposable get() = colors.accent
     val TextGrey: Color @Composable @ReadOnlyComposable get() = colors.textSecondary
 
-    // Glow* colors are a separate cosmetic palette for user-selected avatar glows, frames and styles.
-    // Use Accent/AccentLight for app controls and navigation so they follow the selected Mayas theme.
+
+
     val GlowBlack = Color(0xFF151515)
     val GlowPurple = Color(0xFF9559FF)
     val GlowPink = Color(0xFFFF4D8D)
@@ -120,7 +120,7 @@ object MayasTheme {
 
     val FrameBlackHalo = Color.White.copy(alpha = 0.15f)
 
-    // Новые рамки. Первый и последний цвет совпадают, чтобы sweepGradient замыкался без шва.
+
     val FrameSakura: List<Color>   = listOf(Color(0xFFFFD6E8), Color(0xFFFFFFFF), Color(0xFFFF9EC7), Color(0xFFFFFFFF), Color(0xFFFFD6E8))
     val FrameLilac: List<Color>    = listOf(Color(0xFFFFFFFF), Color(0xFFC3A6FF), Color(0xFFFFFFFF))
     val FrameMintPink: List<Color> = listOf(Color(0xFFA8F0C6), Color(0xFFFFB3D1), Color(0xFFA8F0C6))
@@ -135,7 +135,7 @@ object MayasTheme {
     val NicknameWhite: List<Color> = listOf(Color.White, Color(0xFFE0E0E0), Color(0xFFB0B0B0))
     val NicknameBlack: List<Color> = listOf(Color(0xFF4A4A4A), GlowBlack, Color(0xFF000000))
 
-    // --- Новые цвета ников (двойные градиенты) ---
+
     val NicknameSoftPink: List<Color>    = listOf(Color(0xFFFFD6E8), Color(0xFFFF9EC7)) // нежно розовый
     val NicknameWhitePink: List<Color>   = listOf(Color(0xFFFFFFFF), Color(0xFFFFB8D6)) // бело-розовый
     val NicknameWhiteViolet: List<Color> = listOf(Color(0xFFFFFFFF), Color(0xFFC3A6FF)) // бело-фиолетовый
@@ -154,9 +154,9 @@ object MayasTheme {
     val ScreenPadding = 16.dp
 
 
-    // Legacy Material3 presets now use the same conversion as the active app theme.
-    // This prevents callers of these compatibility properties from receiving a second,
-    // hard-coded purple color scheme.
+
+
+
     val DarkColors: ColorScheme
         @Composable
         @ReadOnlyComposable

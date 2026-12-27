@@ -29,4 +29,30 @@
     @androidx.compose.runtime.Composable *;
 }
 
--keep class !com.dan1eidtj.mayas.Configtebeblat.** { *; }
+# ---- Mayas ----
+# Свой код не трогаем (Firestore POJO, Room, kotlinx.serialization, рефлексия).
+# Раньше тут стояло "-keep class !...Configtebeblat.**", что на деле сохраняло ВСЕ классы
+# (включая все библиотеки) и полностью отключало сжатие R8.
+-keep class !com.dan1eidtj.mayas.Configtebeblat.**, com.dan1eidtj.mayas.** { *; }
+-keep class com.dan1eidtj.** { *; }
+
+# JNI: нативные библиотеки ищут эти классы по имени
+-keep class org.webrtc.** { *; }
+-keep class io.github.webrtc_sdk.** { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+
+# Firestore модели
+-keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, *Annotation*
+
+# kotlinx.serialization
+-keepclassmembers class **$$serializer { *; }
+-keepclasseswithmembers class ** { kotlinx.serialization.KSerializer serializer(...); }
+
+# Ktor / OkHttp / прочее: необязательные зависимости, которых нет на Android
+-dontwarn java.lang.management.**
+-dontwarn org.slf4j.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn javax.annotation.**
+-dontwarn com.yandex.**

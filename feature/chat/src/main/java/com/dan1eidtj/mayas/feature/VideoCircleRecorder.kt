@@ -477,7 +477,7 @@ fun VideoCircleRecorderDialog(
                         animationSpec = tween(250),
                         label = "circleProgress"
                     )
-                    // Read the theme color in the composable scope, then capture it in DrawScope.
+
                     val progressErrorColor = MayasTheme.Error
 
                     Canvas(modifier = Modifier.size(circleSize + 16.dp)) {

@@ -10,6 +10,7 @@ import com.dan1eidtj.data.FirestoreListenerCoordinator
 import com.dan1eidtj.mayas.db.ChatEntity
 import com.dan1eidtj.mayas.db.ChatRepository
 import com.dan1eidtj.mayas.mesh.MeshManager
+import com.dan1eidtj.data.BackendApi
 import com.dan1eidtj.mayas.core_ui.Screen
 
 import com.dan1eidtj.data.MuteState
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.io.IOException
 data class ChatFolderData(
     val id: String,
@@ -66,6 +68,8 @@ class ChatListViewModel(application: Application) : AndroidViewModel(application
 
     private val chatDocuments = mutableMapOf<String, com.google.firebase.firestore.DocumentSnapshot>()
     private val chatDocListeners = mutableMapOf<String, ListenerRegistration>()
+
+    private val cloudPreviewCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
 
 
@@ -416,12 +420,41 @@ class ChatListViewModel(application: Application) : AndroidViewModel(application
             }
     }
 
+
+    private suspend fun refreshCloudChatPreviews() {
+        val pending = chatDocuments.values.mapNotNull { doc ->
+            val messageId = doc.getString("lastMessageId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if ((doc.getLong("lastMessageCloudEncryptionVersion") ?: 0L) <= 0L) return@mapNotNull null
+            val cached = cloudPreviewCache[doc.id]
+            if (cached?.first == messageId) null else doc.id to messageId
+        }
+        if (pending.isEmpty()) return
+        val previews = withContext(Dispatchers.IO) { BackendApi.decryptCloudChatPreviews(pending.map { it.first }) }
+        pending.forEach { (chatId, messageId) ->
+            previews[chatId]?.let { cloudPreviewCache[chatId] = messageId to it }
+        }
+    }
+
     private fun scheduleRebuild(uid: String) {
         rebuildJob?.cancel()
         rebuildJob = viewModelScope.launch {
             delay(REBUILD_DEBOUNCE_MS)
+            runCatching { refreshCloudChatPreviews() }
+                .onFailure { Log.w("ChatListVM", "Не удалось обновить Cloud Chat превью", it) }
             rebuildChatEntities(uid)
         }
+    }
+
+
+    private fun resolveLastMessagePreview(doc: com.google.firebase.firestore.DocumentSnapshot): String? {
+        val raw = doc.getString("lastMessage")
+        val lastId = doc.getString("lastMessageId").orEmpty()
+        if ((doc.getLong("lastMessageCloudEncryptionVersion") ?: 0L) > 0L) {
+            val cached = cloudPreviewCache[doc.id]
+            if (cached?.first == lastId) return cached.second
+            return if (java.util.Locale.getDefault().language == "ru") "Новое сообщение" else "New message"
+        }
+        return raw
     }
 
     private fun rebuildChatEntities(uid: String) {
@@ -463,7 +496,7 @@ class ChatListViewModel(application: Application) : AndroidViewModel(application
                     } else {
                         doc.getBoolean("useCustomAvatar") ?: false
                     },
-                    lastMessage = doc.getString("lastMessage"),
+                    lastMessage = resolveLastMessagePreview(doc),
                     unreadCount = (doc.getLong("unreadCount_$uid") ?: 0L).toInt(),
                     updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
                     description = doc.getString("description"),
@@ -521,6 +554,7 @@ class ChatListViewModel(application: Application) : AndroidViewModel(application
         chatDocListeners.values.forEach { it.remove() }
         chatDocListeners.clear()
         chatDocuments.clear()
+        cloudPreviewCache.clear()
         _chats.value = emptyList()
 
         myProfileListener?.remove()

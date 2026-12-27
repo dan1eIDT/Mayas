@@ -97,4 +97,26 @@
     <string name="auth_account_limit_reached">Достигнут лимит аккаунтов. Удалите один из них, чтобы добавить новый</string>
     <string name="error_reauthentication_required">Требуется повторно войти в аккаунт</string>
     <string name="error_reauthentication_email_missing">У аккаунта нет Email для повторной авторизации</string>
+    <string name="phone_setup_title">Подтверди номер телефона</string>
+    <string name="phone_setup_description">Без номера пользоваться Mayas нельзя. Введи его в международном формате, мы пришлём SMS с кодом.</string>
+    <string name="phone_setup_number">Номер телефона</string>
+    <string name="phone_setup_code">Код из SMS</string>
+    <string name="phone_setup_send">Получить код</string>
+    <string name="phone_setup_confirm">Подтвердить</string>
+    <string name="phone_setup_resend">Отправить код ещё раз</string>
+    <string name="phone_setup_resend_in">Повторная отправка через %1$d с</string>
+    <string name="phone_setup_cancel">Отмена</string>
+    <string name="phone_setup_logout">Выйти из аккаунта</string>
+    <string name="phone_setup_invalid_number">Проверь номер телефона</string>
+    <string name="phone_setup_invalid_code">Неверный или просроченный код</string>
+    <string name="phone_setup_taken">Этот номер уже привязан к другому аккаунту</string>
+    <string name="phone_setup_too_many">Слишком много попыток. Попробуй позже</string>
+    <string name="phone_setup_offline">Нет соединения с сетью</string>
+    <string name="phone_setup_relogin">Выйди из аккаунта, войди заново и повтори</string>
+    <string name="phone_setup_failed">Не удалось подтвердить номер.</string>
+    <string name="phone_setup_cannot_remove">Номер телефона нельзя удалить</string>
+    <string name="phone_setup_title_simple">Добавь номер телефона</string>
+    <string name="phone_setup_description_simple">Без номера пользоваться Mayas нельзя. Введи его в международном формате.</string>
+    <string name="phone_setup_save">Сохранить</string>
+    <string name="phone_setup_warning">Указывайте свой настоящий номер, так как скоро будут введены проверки владения номером.</string>
 </resources>

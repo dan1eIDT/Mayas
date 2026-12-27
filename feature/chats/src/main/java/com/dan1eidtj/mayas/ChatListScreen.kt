@@ -72,16 +72,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GroupAdd
@@ -89,7 +85,6 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -97,9 +92,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Update
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
@@ -138,8 +131,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -167,16 +158,13 @@ import com.dan1eidtj.data.ShopConstants
 import com.dan1eidtj.data.AppUpdatePrefs
 import com.dan1eidtj.mayas.core_ui.ui.components.UserAvatarView
 import com.dan1eidtj.mayas.core_ui.ui.components.VerificationBadge
-import com.dan1eidtj.mayas.core_ui.utils.InstallSource
 import com.dan1eidtj.mayas.core_ui.utils.InstallSourceProvider
 import com.dan1eidtj.mayas.core_ui.utils.accentColor
-import com.dan1eidtj.mayas.core_ui.utils.onAccentColor
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
 import com.dan1eidtj.mayas.core.ui.theme.HomeScreenLayoutPrefs
 import com.dan1eidtj.mayas.core.ui.theme.SidebarLayoutPrefs
 import com.dan1eidtj.mayas.core.ui.theme.VerticalSlot
 import com.dan1eidtj.mayas.core.ui.theme.HorizontalSlot
-import com.dan1eidtj.mayas.core_ui.utils.getNameColorBrush
 import com.dan1eidtj.mayas.core_ui.utils.resolveNameBrush
 import com.dan1eidtj.mayas.core_ui.utils.isUserOnline
 import com.dan1eidtj.mayas.feature.StoryCreatorDialog
@@ -195,7 +183,6 @@ import com.dan1eidtj.chats.R
 import androidx.compose.ui.res.stringResource
 import com.google.firebase.auth.FirebaseAuth
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -203,6 +190,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -375,7 +363,7 @@ fun ChatListScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val chatListScrollState = rememberLazyListState()
-    val headerState = rememberTelegramHeaderState()
+    val headerState = rememberMayasHeaderState()
 
     val chatListVm: ChatListViewModel = viewModel()
 
@@ -1670,18 +1658,25 @@ fun ChatListScreen(
                                 },
                                 isArchiveMode = showArchive,
                                 onDeleteChats = {
-                                    selectedChats.forEach { id ->
-                                        val chatRef = vm.db.collection("chats").document(id)
-                                        chatRef.collection("messages").get()
-                                            .addOnSuccessListener { snapshot ->
-                                                val batch = vm.db.batch()
-                                                snapshot.documents.forEach { batch.delete(it.reference) }
-                                                batch.commit().addOnCompleteListener {
-                                                    chatRef.delete()
-                                                }
-                                            }
-                                    }
+
+
+                                    val chatsToDelete = selectedChats.toList()
                                     selectedChats = emptySet()
+                                    coroutineScope.launch {
+                                        var failedCount = 0
+                                        val indexes = FirebaseFirestore.getInstance()
+                                            .collection("userChats").document(myUid).collection("chats")
+                                        chatsToDelete.forEach { id ->
+                                            runCatching { indexes.document(id).delete().await() }
+                                                .onFailure { error ->
+                                                    failedCount++
+                                                    Log.e("ChatListScreen", "Не удалось убрать чат $id из списка", error)
+                                                }
+                                        }
+                                        val message = if (failedCount == 0) "Чаты удалены из списка"
+                                            else "Не удалось удалить из списка: $failedCount"
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 onPinToSidebar = {
                                     val newPinned = (sidebarLayoutPrefs.pinnedChatIds + selectedChats).distinct()
@@ -2714,6 +2709,10 @@ private fun ProfileBanner(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+            com.dan1eidtj.mayas.core_ui.ui.components.ProfileVideoOverlay(
+                posterKey = bannerUrl,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         Box(modifier = Modifier.fillMaxSize().background(scrimBrush))
     }
@@ -3101,8 +3100,8 @@ fun UserSearchDialog(
 
     LaunchedEffect(searchInput) {
         val name = searchInput.removePrefix("@").trim()
-        // Если ввод похож на номер телефона (только цифры, +, пробелы, скобки, дефисы,
-        // и хотя бы 6 цифр) — ищем по номеру, а не по юзернейму/каналу.
+
+
         val digitsOnly = searchInput.filter { it.isDigit() }
         val looksLikePhone = searchInput.isNotBlank() &&
                 searchInput.all { it.isDigit() || it in "+ ()-" } &&
@@ -3373,9 +3372,9 @@ fun checkInternet(context: Context): Boolean {
     val network = manager.activeNetwork ?: return false
     val capabilities = manager.getNetworkCapabilities(network) ?: return false
 
-    // NET_CAPABILITY_VALIDATED only means Android's own connectivity probe succeeded.
-    // It can be false behind VPNs, private DNS, carrier filters or restricted probes,
-    // even while Mayas can reach Firebase. Actual backend availability is confirmed
-    // separately by Firestore's server-backed snapshot listener.
+
+
+
+
     return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }

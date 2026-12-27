@@ -3,6 +3,9 @@ package com.dan1eidtj.mayas
 
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.Intent
 import android.util.Log
 import android.widget.Toast
@@ -62,6 +65,8 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                         NotificationReplySender.Failure.CHAT_NOT_FOUND,
                         NotificationReplySender.Failure.NOT_PARTICIPANT -> R.string.notification_reply_no_access
                         NotificationReplySender.Failure.PROFILE_UNAVAILABLE -> R.string.notification_reply_requires_login
+                        NotificationReplySender.Failure.INVALID_MESSAGE -> R.string.notification_reply_failed
+                        NotificationReplySender.Failure.UNSUPPORTED_CHAT -> R.string.notification_reply_open_chat
                         NotificationReplySender.Failure.NONE -> R.string.notification_reply_failed
                     }
                     showToast(appContext, messageId)
@@ -70,14 +75,31 @@ class NotificationReplyReceiver : BroadcastReceiver() {
 
                 runCatching {
                     withContext(Dispatchers.Main) {
-                        if (MayasNotifications.canPostNotifications(appContext)) {
-                            appendReplyToNotification(
-                                appContext,
-                                chatId,
-                                notificationId,
-                                notificationSenderName,
-                                replyText
-                            )
+                        val hasNotificationPermission =
+                            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                                    appContext.checkSelfPermission(
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) == PackageManager.PERMISSION_GRANTED
+
+                        if (
+                            hasNotificationPermission &&
+                            MayasNotifications.canPostNotifications(appContext)
+                        ) {
+                            try {
+                                appendReplyToNotification(
+                                    appContext,
+                                    chatId,
+                                    notificationId,
+                                    notificationSenderName,
+                                    replyText
+                                )
+                            } catch (error: SecurityException) {
+                                Log.w(
+                                    TAG,
+                                    "Notification permission was revoked before update",
+                                    error
+                                )
+                            }
                         }
                     }
                 }.onFailure { error ->
@@ -90,7 +112,7 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                     Log.w(TAG, "Message committed but trusted statistics update failed", error)
                 }
 
-                // The committed message remains valid even if push delivery fails or times out.
+
                 runCatching {
                     withTimeoutOrNull(PUSH_TIMEOUT_MS) {
                         val peerUid = result.peerUid ?: return@withTimeoutOrNull
@@ -103,8 +125,9 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                             receiverUid = peerUid,
                             token = token,
                             senderName = result.senderName,
-                            text = replyText,
-                            silent = false
+                            text = "Новое сообщение",
+                            silent = false,
+                            messageId = result.messageId
                         )
                     }
                 }.onFailure { error ->

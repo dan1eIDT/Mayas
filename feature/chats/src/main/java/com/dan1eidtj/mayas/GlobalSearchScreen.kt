@@ -48,6 +48,9 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QueryDocumentSnapshot
+import com.dan1eidtj.data.BackendApi
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -118,6 +121,7 @@ class GlobalSearchViewModel(application: Application) : AndroidViewModel(applica
 
     private var searchJob: Job? = null
     private val recentMessageFetches = ConcurrentHashMap<String, RecentMessageFetch>()
+    private val decryptedCloudSearchText = ConcurrentHashMap<String, String>()
     private val recentMessageCacheTtlMillis = 15_000L
 
     private fun fetchRecentMessages(chatId: String): Deferred<List<QueryDocumentSnapshot>?> {
@@ -158,6 +162,7 @@ class GlobalSearchViewModel(application: Application) : AndroidViewModel(applica
         channelResults = emptyList()
         groupResults = emptyList()
         messageResults = emptyList()
+        decryptedCloudSearchText.clear()
     }
 
     fun search(rawQuery: String, myUid: String, localChats: List<Map<String, Any>>) {
@@ -277,8 +282,19 @@ class GlobalSearchViewModel(application: Application) : AndroidViewModel(applica
                                 if (cached.request === request) null else cached
                             }
                         }
-                        chat to documents.orEmpty().filter { doc ->
-                            doc.getString("text")?.contains(trimmed, ignoreCase = true) == true
+                        val rows = documents.orEmpty()
+                        val encryptedIds = rows.filter { it.getLong("cloudEncryptionVersion") != null }.map { it.id }
+                        val decoded = if (encryptedIds.isEmpty()) emptyMap() else runCatching {
+                            BackendApi.decryptCloudChatMessages(chat.chatId, encryptedIds)
+                        }.getOrDefault(emptyMap())
+                        decoded.forEach { (id, payload) ->
+                            payload["text"]?.let { value ->
+                                runCatching { value.jsonPrimitive.contentOrNull }.getOrNull()?.let { decryptedCloudSearchText[id] = it }
+                            }
+                        }
+                        chat to rows.filter { doc ->
+                            val text = decryptedCloudSearchText[doc.id] ?: doc.getString("text")
+                            text?.contains(trimmed, ignoreCase = true) == true
                         }
                     }
                 }
@@ -353,7 +369,7 @@ class GlobalSearchViewModel(application: Application) : AndroidViewModel(applica
                             messageId = doc.id,
                             chatTitle = chat.title.ifBlank { doc.getString("senderName") ?: "" },
                             senderName = doc.getString("senderName") ?: "",
-                            text = doc.getString("text") ?: "",
+                            text = decryptedCloudSearchText[doc.id] ?: doc.getString("text") ?: "",
                             timestamp = doc.getDate("timestamp")
                         )
                     }

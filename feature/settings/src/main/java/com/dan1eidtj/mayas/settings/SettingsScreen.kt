@@ -1,7 +1,18 @@
 /* Copyright (C) 2026 ProjectIDT */
 package com.dan1eidtj.mayas.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import java.io.IOException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import android.app.Activity
 import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
@@ -34,9 +45,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.dan1eidtj.data.BackendApi
 import com.dan1eidtj.data.UserSession
 import com.dan1eidtj.data.readBooleanPreference
-import com.dan1eidtj.data.AdminConfig
+import com.dan1eidtj.data.AccessPermissions
+import com.dan1eidtj.data.AccessRepository
+import androidx.compose.material.icons.filled.BugReport
 import com.dan1eidtj.data.cache.AppCacheManager
 import com.dan1eidtj.data.cache.CacheBreakdown
 import com.dan1eidtj.mayas.core_ui.emoji.EmojiGlyphStyled
@@ -84,12 +98,18 @@ fun SettingsScreen(
     onNavigateToSteam: () -> Unit = {},
     onNavigateToThemes: () -> Unit,
     onNavigateToAdminShop: () -> Unit,
+    onNavigateToTesting: () -> Unit = {},
     onNavigateToShop: () -> Unit = {},
     onNavigateToHomeScreenLayout: () -> Unit = {},
     onNavigateToSidebarLayout: () -> Unit = {},
     onNavigateToNotificationSettings: () -> Unit = {},
-    seasonalEffectsEnabled: Boolean = false,
-    onSeasonalEffectsEnabledChange: (Boolean) -> Unit = {}
+    onNavigateToChatSettings: () -> Unit = {},
+    onNavigateToInterfaceSettings: () -> Unit = {},
+    onNavigateToPrivacySettings: () -> Unit = {},
+    onNavigateToSessionsSettings: () -> Unit = {},
+    onNavigateToSecuritySettings: () -> Unit = {},
+    onNavigateToStorageSettings: () -> Unit = {},
+    onNavigateToEffectsSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -101,21 +121,20 @@ fun SettingsScreen(
         }
     }
 
-    var showChatSettings by remember { mutableStateOf(false) }
-    var showInterfaceSettings by remember { mutableStateOf(false) }
-    var showPrivacy by remember { mutableStateOf(false) }
-    var showActiveSessions by remember { mutableStateOf(false) }
-    var showSecurity by remember { mutableStateOf(false) }
+    val accessState by AccessRepository.state.collectAsState()
+    val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+    LaunchedEffect(currentUid) { AccessRepository.refresh() }
+    val access = accessState.takeIf { it.uid == currentUid }
+
     var showAccountSheet by remember { mutableStateOf(false) }
     var accountToSwitch by remember { mutableStateOf<UserSession?>(null) }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var switchPassword by remember { mutableStateOf("") }
     var switchError by remember { mutableStateOf<String?>(null) }
-    var showStorage by remember { mutableStateOf(false) }
     val accountSwitchTargetMissingText = stringResource(R.string.account_switch_target_missing)
 
-    // Массовое отключение уведомлений (состояние — в users/{uid}, см. MuteState).
-    // Отдельный лёгкий слушатель: ChatListViewModel здесь не создаём, он поднял бы все слушатели чатов.
+
+
     val muteUid = remember { FirebaseAuth.getInstance().currentUser?.uid }
     var muteState by remember { mutableStateOf(MuteState()) }
     DisposableEffect(muteUid) {
@@ -326,8 +345,8 @@ fun SettingsScreen(
                 Spacer(Modifier.height(20.dp))
             }
 
-            item { SettingsSectionTitle(stringResource(R.string.settings_section_settings)) }
 
+            item { SettingsSectionTitle(stringResource(R.string.settings_section_appearance)) }
             item {
                 SettingsGroup {
                     SettingsRow(
@@ -335,32 +354,8 @@ fun SettingsScreen(
                         iconBackground = MayasTheme.GlowPink,
                         title = stringResource(R.string.settings_customization_title),
                         subtitle = stringResource(R.string.settings_customization_subtitle),
-                        showDivider = true,
-                        onClick = onNavigateToCustomization
-                    )
-                    SettingsRow(
-                        icon = Icons.Default.Extension,
-                        iconBackground = MayasTheme.Accent,
-                        title = stringResource(R.string.plugins_title),
-                        subtitle = stringResource(R.string.plugins_subtitle),
-                        showDivider = true,
-                        onClick = onNavigateToPlugins
-                    )
-                    SettingsRow(
-                        icon = Icons.Default.Wifi,
-                        iconBackground = Color(0xFFFFC107),
-                        title = stringResource(R.string.mesh_title),
-                        subtitle = stringResource(R.string.mesh_subtitle),
-                        showDivider = true,
-                        onClick = onNavigateToMesh
-                    )
-                    SettingsRow(
-                        icon = Icons.Default.SportsEsports,
-                        iconBackground = Color(0xFF1B2838),
-                        title = stringResource(R.string.steam_title),
-                        subtitle = stringResource(R.string.steam_subtitle),
                         showDivider = false,
-                        onClick = onNavigateToSteam
+                        onClick = onNavigateToCustomization
                     )
                     SettingsRow(
                         icon = Icons.Default.Palette,
@@ -374,67 +369,66 @@ fun SettingsScreen(
                         iconBackground = Color(0xFF26A69A),
                         title = stringResource(R.string.settings_interface_title),
                         subtitle = stringResource(R.string.settings_interface_subtitle),
-                        expanded = showInterfaceSettings,
-                        onClick = { showInterfaceSettings = !showInterfaceSettings }
+                        onClick = onNavigateToInterfaceSettings
                     )
-                    SettingsExpandable(showInterfaceSettings) {
-                        InterfaceSettingsSubSection(
-                            onNavigateToHomeScreenLayout = onNavigateToHomeScreenLayout,
-                            onNavigateToSidebarLayout = onNavigateToSidebarLayout,
-                            seasonalEffectsEnabled = seasonalEffectsEnabled,
-                            onSeasonalEffectsEnabledChange = onSeasonalEffectsEnabledChange
-                        )
-                    }
-                    if (AdminConfig.isAdmin(FirebaseAuth.getInstance().currentUser?.uid)) {
-                        SettingsRow(
-                            icon = Icons.Default.Storefront,
-                            iconBackground = MayasTheme.GlowOrange,
-                            title = stringResource(R.string.settings_admin_title),
-                            subtitle = stringResource(R.string.settings_admin_subtitle),
-                            onClick = onNavigateToAdminShop
-                        )
-                    }
+                    SettingsRow(
+                        icon = Icons.Default.AutoAwesome,
+                        iconBackground = Color(0xFF7E57C2),
+                        title = stringResource(R.string.effects_title),
+                        subtitle = stringResource(R.string.effects_subtitle),
+                        onClick = onNavigateToEffectsSettings
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+
+            item { SettingsSectionTitle(stringResource(R.string.settings_section_chats_privacy)) }
+            item {
+                SettingsGroup {
                     SettingsRow(
                         icon = Icons.Default.Chat,
                         iconBackground = MayasTheme.Accent,
                         title = stringResource(R.string.settings_chats_title),
                         subtitle = stringResource(R.string.settings_chats_subtitle),
-                        expanded = showChatSettings,
-                        onClick = { showChatSettings = !showChatSettings }
+                        showDivider = false,
+                        onClick = onNavigateToChatSettings
                     )
-                    SettingsExpandable(showChatSettings) { ChatSettingsSubSection(vm) }
                     SettingsRow(
                         icon = Icons.Default.Lock,
                         iconBackground = Color(0xFF34C759),
                         title = stringResource(R.string.settings_privacy_title),
                         subtitle = stringResource(R.string.settings_privacy_subtitle),
-                        expanded = showPrivacy,
-                        onClick = { showPrivacy = !showPrivacy }
+                        onClick = onNavigateToPrivacySettings
                     )
-                    SettingsExpandable(showPrivacy) { PrivacySubSection(vm, onNavigateToPremium) }
-                    SettingsRow(
-                        icon = Icons.Default.PhoneAndroid,
-                        iconBackground = MayasTheme.GlowOrange,
-                        title = stringResource(R.string.settings_sessions_title),
-                        subtitle = stringResource(R.string.settings_sessions_subtitle, vm.remoteSessions.size),
-                        expanded = showActiveSessions,
-                        onClick = { showActiveSessions = !showActiveSessions }
-                    )
-                    SettingsExpandable(showActiveSessions) { ActiveSessionsSubSection(vm) }
                     SettingsRow(
                         icon = Icons.Default.Security,
                         iconBackground = Color(0xFF8E8E93),
                         title = stringResource(R.string.settings_security_title),
                         subtitle = stringResource(R.string.settings_security_subtitle),
-                        expanded = showSecurity,
-                        onClick = { showSecurity = !showSecurity }
+                        onClick = onNavigateToSecuritySettings
                     )
-                    SettingsExpandable(showSecurity) { SecuritySubSection(vm, onNavigateToAuth) }
+                    SettingsRow(
+                        icon = Icons.Default.PhoneAndroid,
+                        iconBackground = MayasTheme.GlowOrange,
+                        title = stringResource(R.string.settings_sessions_title),
+                        subtitle = stringResource(R.string.settings_sessions_subtitle, vm.remoteSessions.size),
+                        onClick = onNavigateToSessionsSettings
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+
+            item { SettingsSectionTitle(stringResource(R.string.settings_section_notifications)) }
+            item {
+                SettingsGroup {
                     SettingsRow(
                         icon = Icons.Default.Notifications,
                         iconBackground = MayasTheme.ErrorRed,
                         title = stringResource(R.string.settings_notifications_title),
                         subtitle = stringResource(R.string.settings_notifications_subtitle),
+                        showDivider = false,
                         onClick = onNavigateToNotificationSettings
                     )
                     SettingsRow(
@@ -475,6 +469,54 @@ fun SettingsScreen(
                 Spacer(Modifier.height(20.dp))
             }
 
+
+            item { SettingsSectionTitle(stringResource(R.string.settings_section_extras)) }
+            item {
+                SettingsGroup {
+                    SettingsRow(
+                        icon = Icons.Default.Extension,
+                        iconBackground = MayasTheme.Accent,
+                        title = stringResource(R.string.plugins_title),
+                        subtitle = stringResource(R.string.plugins_subtitle),
+                        showDivider = false,
+                        onClick = onNavigateToPlugins
+                    )
+                    SettingsRow(
+                        icon = Icons.Default.Wifi,
+                        iconBackground = Color(0xFFFFC107),
+                        title = stringResource(R.string.mesh_title),
+                        subtitle = stringResource(R.string.mesh_subtitle),
+                        onClick = onNavigateToMesh
+                    )
+                    SettingsRow(
+                        icon = Icons.Default.SportsEsports,
+                        iconBackground = Color(0xFF1B2838),
+                        title = stringResource(R.string.steam_title),
+                        subtitle = stringResource(R.string.steam_subtitle),
+                        onClick = onNavigateToSteam
+                    )
+                    if (access?.has(AccessPermissions.TESTING) == true) {
+                        SettingsRow(
+                            icon = Icons.Default.BugReport,
+                            iconBackground = MayasTheme.GlowSky,
+                            title = stringResource(R.string.testing_title),
+                            subtitle = stringResource(R.string.testing_subtitle),
+                            onClick = onNavigateToTesting
+                        )
+                    }
+                    if (access?.has(AccessPermissions.SHOP) == true) {
+                        SettingsRow(
+                            icon = Icons.Default.Storefront,
+                            iconBackground = MayasTheme.GlowOrange,
+                            title = stringResource(R.string.settings_admin_title),
+                            subtitle = stringResource(R.string.settings_admin_subtitle),
+                            onClick = onNavigateToAdminShop
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
             item { SettingsSectionTitle(stringResource(R.string.settings_section_app)) }
 
             item {
@@ -484,11 +526,9 @@ fun SettingsScreen(
                         iconBackground = Color(0xFF30B0C7),
                         title = stringResource(R.string.settings_storage_title),
                         subtitle = stringResource(R.string.settings_storage_subtitle),
-                        expanded = showStorage,
                         showDivider = false,
-                        onClick = { showStorage = !showStorage }
+                        onClick = onNavigateToStorageSettings
                     )
-                    SettingsExpandable(showStorage) { StorageSubSection() }
                     SettingsRow(
                         icon = Icons.Default.Info,
                         iconBackground = MayasTheme.GlowSky,
@@ -1047,9 +1087,7 @@ private fun LanguageButton(
 @Composable
 fun InterfaceSettingsSubSection(
     onNavigateToHomeScreenLayout: () -> Unit,
-    onNavigateToSidebarLayout: () -> Unit,
-    seasonalEffectsEnabled: Boolean = false,
-    onSeasonalEffectsEnabledChange: (Boolean) -> Unit = {}
+    onNavigateToSidebarLayout: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1064,37 +1102,6 @@ fun InterfaceSettingsSubSection(
         HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
 
         EmojiStyleSelector()
-
-        HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = MayasTheme.Accent,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.seasonal_effects_title),
-                    color = MayasTheme.TextPrimary,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = stringResource(R.string.seasonal_effects_description),
-                    color = MayasTheme.TextSecondary,
-                    fontSize = 12.sp
-                )
-            }
-            Switch(
-                checked = seasonalEffectsEnabled,
-                onCheckedChange = onSeasonalEffectsEnabledChange
-            )
-        }
 
         HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
 
@@ -1416,8 +1423,16 @@ fun ActiveSessionsSubSection(vm: AuthVM) {
             modifier = Modifier.padding(bottom = 8.dp)
         )
 
-        if (vm.remoteSessions.isEmpty()) {
-            Text(stringResource(R.string.session_loading), color = MayasTheme.TextSecondary, fontSize = 12.sp)
+        if (vm.remoteSessionsLoading && vm.remoteSessions.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.session_loading), color = MayasTheme.TextSecondary, fontSize = 12.sp)
+            }
+        } else if (vm.remoteSessionsError != null) {
+            Text(stringResource(R.string.session_load_error, vm.remoteSessionsError.orEmpty()), color = MayasTheme.Error, fontSize = 12.sp)
+            TextButton(onClick = { vm.refreshRemoteSessions() }) { Text(stringResource(R.string.session_retry)) }
+        } else if (vm.remoteSessions.isEmpty()) {
+            Text(stringResource(R.string.session_empty), color = MayasTheme.TextSecondary, fontSize = 12.sp)
         }
 
         vm.remoteSessions.forEach { session ->
@@ -1429,7 +1444,9 @@ fun ActiveSessionsSubSection(vm: AuthVM) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    when (session.platform) {
+                    if (com.dan1eidtj.data.SessionManager.isVrDevice(session.platform, session.deviceName)) {
+                        Icons.Default.Vrpano
+                    } else when (session.platform) {
                         "android", "ios" -> Icons.Default.PhoneAndroid
                         "web" -> Icons.Default.Language
                         else -> Icons.Default.Computer
@@ -1441,7 +1458,7 @@ fun ActiveSessionsSubSection(vm: AuthVM) {
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(session.deviceName, color = MayasTheme.TextPrimary, fontSize = 14.sp)
+                        Text(session.deviceName, color = MayasTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         if (session.isCurrent) {
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -1455,8 +1472,14 @@ fun ActiveSessionsSubSection(vm: AuthVM) {
                             )
                         }
                     }
+                    val appLine = listOf(session.appName, session.appVersion).filter { it.isNotBlank() }.joinToString(" ")
+                    if (appLine.isNotEmpty()) {
+                        Text(appLine, color = MayasTheme.TextSecondary, fontSize = 12.sp)
+                    }
+                    val locationText = listOf(session.city, session.country).filter { it.isNotBlank() }.joinToString(", ")
+                    val activeText = formatSessionLastActive(session.lastActiveAt)
                     Text(
-                        formatSessionLastActive(session.lastActiveAt),
+                        if (locationText.isEmpty()) activeText else "$locationText • $activeText",
                         color = MayasTheme.TextSecondary,
                         fontSize = 12.sp
                     )
@@ -1721,6 +1744,8 @@ private fun LastSeenExceptionsDialog(
     )
 }
 
+
+
 @Composable
 fun SecuritySubSection(vm: AuthVM, onNavigateToAuth: () -> Unit) {
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -1870,7 +1895,6 @@ fun SecuritySubSection(vm: AuthVM, onNavigateToAuth: () -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1917,7 +1941,6 @@ fun SecuritySubSection(vm: AuthVM, onNavigateToAuth: () -> Unit) {
 
         HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
 
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1933,7 +1956,6 @@ fun SecuritySubSection(vm: AuthVM, onNavigateToAuth: () -> Unit) {
         }
 
         HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
-
 
         Row(
             modifier = Modifier
@@ -1955,7 +1977,6 @@ fun SecuritySubSection(vm: AuthVM, onNavigateToAuth: () -> Unit) {
         }
 
         HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
-
 
         Row(
             modifier = Modifier
@@ -1980,9 +2001,13 @@ fun StorageSubSection() {
 
     var breakdown by remember { mutableStateOf<CacheBreakdown?>(null) }
     var isClearing by remember { mutableStateOf(false) }
+    var isMigratingMedia by remember { mutableStateOf(false) }
+    var mediaMigrationStatus by remember { mutableStateOf("") }
+    var showMediaMigrationConfirm by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var showClearOfflineDialog by remember { mutableStateOf(false) }
     val clearedText = stringResource(R.string.storage_cleared)
+    val mediaMigrationPrefixes = listOf("media", "voice", "avatars")
 
     suspend fun refresh() {
         breakdown = AppCacheManager.breakdown(context)
@@ -2170,6 +2195,101 @@ fun StorageSubSection() {
                     color = MayasTheme.TextSecondary,
                     fontSize = 12.sp
                 )
+            }
+
+            HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(Icons.Default.Lock, null, tint = MayasTheme.Accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.storage_media_encryption_title), color = MayasTheme.TextPrimary, fontSize = 14.sp)
+                        Text(stringResource(R.string.storage_media_encryption_desc), color = MayasTheme.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+                Button(
+                    onClick = { showMediaMigrationConfirm = true },
+                    enabled = !isMigratingMedia && !isClearing,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent)
+                ) {
+                    if (isMigratingMedia) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        if (isMigratingMedia) stringResource(R.string.storage_media_encryption_running)
+                        else stringResource(R.string.storage_media_encryption_action)
+                    )
+                }
+                if (showMediaMigrationConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { if (!isMigratingMedia) showMediaMigrationConfirm = false },
+                        title = {
+                            Text(stringResource(R.string.storage_media_encryption_confirm_title), color = MayasTheme.TextPrimary)
+                        },
+                        text = {
+                            Text(stringResource(R.string.storage_media_encryption_confirm_desc), color = MayasTheme.TextSecondary)
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !isMigratingMedia && !isClearing,
+                                onClick = {
+                                    showMediaMigrationConfirm = false
+                                    if (isMigratingMedia) return@TextButton
+                                    isMigratingMedia = true
+                                    mediaMigrationStatus = context.getString(R.string.storage_media_encryption_starting)
+                                    scope.launch {
+                                        var migrated = 0
+                                        var alreadyEncrypted = 0
+                                        var failed = 0
+                                        try {
+                                            for (prefix in mediaMigrationPrefixes) {
+                                                var cursor: String? = null
+                                                var done = false
+                                                while (!done) {
+                                                    val page = BackendApi.migrateOwnedMediaSseBatch(prefix, cursor)
+                                                    migrated += page.migratedCount
+                                                    alreadyEncrypted += page.alreadyEncryptedCount
+                                                    failed += page.failedKeys.size
+                                                    cursor = page.continuationToken
+                                                    done = page.done
+                                                    mediaMigrationStatus = context.getString(
+                                                        R.string.storage_media_encryption_progress,
+                                                        migrated,
+                                                        alreadyEncrypted,
+                                                        failed
+                                                    )
+                                                }
+                                            }
+                                            mediaMigrationStatus = context.getString(
+                                                R.string.storage_media_encryption_complete,
+                                                migrated,
+                                                alreadyEncrypted,
+                                                failed
+                                            )
+                                        } catch (error: Exception) {
+                                            mediaMigrationStatus = context.getString(R.string.storage_media_encryption_error)
+                                            Toast.makeText(context, error.localizedMessage ?: "Media migration failed", Toast.LENGTH_LONG).show()
+                                        } finally {
+                                            isMigratingMedia = false
+                                        }
+                                    }
+                                }
+                            ) { Text(stringResource(R.string.storage_media_encryption_confirm_action), color = MayasTheme.Accent) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showMediaMigrationConfirm = false }, enabled = !isMigratingMedia) {
+                                Text(stringResource(R.string.storage_media_encryption_cancel), color = MayasTheme.TextSecondary)
+                            }
+                        },
+                        containerColor = MayasTheme.Surface
+                    )
+                }
+                if (mediaMigrationStatus.isNotBlank()) {
+                    Text(mediaMigrationStatus, color = MayasTheme.TextSecondary, fontSize = 12.sp)
+                }
             }
 
             HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))

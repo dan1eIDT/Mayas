@@ -106,7 +106,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// ───────────────────────────── Публичное API (без изменений) ─────────────────────────────
+
 
 enum class ImageEditAspect(val ratio: Float) {
     SQUARE(1f), BANNER(2.45f), STORY(9f / 16f), LANDSCAPE(16f / 9f), ORIGINAL(1f)
@@ -145,7 +145,7 @@ fun ImageCropEditorDialog(
         sourceBitmap = withContext(Dispatchers.IO) {
             try {
                 decodeOrientedBitmap(context, sourceUri)
-            } catch (t: Throwable) { // Throwable, чтобы поймать и OutOfMemoryError
+            } catch (t: Throwable) {
                 Log.e(TAG, "decode failed, uri=$sourceUri, mime=${runCatching { context.contentResolver.getType(sourceUri) }.getOrNull()}", t)
                 null
             }
@@ -214,7 +214,7 @@ fun ImageCropEditorDialog(
     }
 }
 
-// ───────────────────────────── Константы и тексты ─────────────────────────────
+
 
 private const val TAG = "ImageCropEditor"
 private const val MAX_DECODE_SIDE = 2048
@@ -223,7 +223,7 @@ private const val MAX_VIEW_SCALE = 6f
 
 private val SliderThumbRadius = 9.dp
 
-// Эти строки можно вынести в strings.xml, если нужна локализация.
+
 private object Txt {
     const val FREE = "Свободно"
     const val ORIGINAL = "Оригинал"
@@ -277,7 +277,7 @@ private fun swapKey(key: String): String = when (key) {
     else -> key
 }
 
-// ───────────────────────────── Фильтры и цветокоррекция ─────────────────────────────
+
 
 private enum class ImageEditFilter { ORIGINAL, WARM, COOL, VIVID, FADE, SEPIA, MONO, NOIR }
 
@@ -409,7 +409,7 @@ private fun newVignettePaint(width: Float, height: Float, amount: Float): Androi
     }
 }
 
-// ───────────────────────────── Геометрия ─────────────────────────────
+
 
 private class Fit(val scale: Float, val center: Offset)
 
@@ -472,7 +472,7 @@ private fun buildViewMatrix(iw: Int, ih: Int, scale: Float, center: Offset, thet
         postTranslate(center.x, center.y)
     }
 
-// ───────────────────────────── Состояние редактора ─────────────────────────────
+
 
 private class EditSnapshot(
     val crop: Rect,
@@ -574,7 +574,7 @@ private class EditorState(val bitmap: Bitmap, private val callerRatio: Float?) {
         center = fit.center
     }
 
-    // ── рамка ──
+
 
     fun hitTest(p: Offset, slop: Float): Handle? {
         val c = crop
@@ -589,7 +589,7 @@ private class EditorState(val bitmap: Bitmap, private val callerRatio: Float?) {
             nr && nt -> Handle.TOP_RIGHT
             nl && nb -> Handle.BOTTOM_LEFT
             nr && nb -> Handle.BOTTOM_RIGHT
-            !isFree -> null // при фиксированной пропорции тянем только за углы
+            !isFree -> null
             nl && inY -> Handle.LEFT
             nr && inY -> Handle.RIGHT
             nt && inX -> Handle.TOP
@@ -674,7 +674,7 @@ private class EditorState(val bitmap: Bitmap, private val callerRatio: Float?) {
         center = fit.center
     }
 
-    // ── действия ──
+
 
     fun selectChoice(choice: AspectChoice) {
         if (!ready) return
@@ -736,7 +736,7 @@ private class EditorState(val bitmap: Bitmap, private val callerRatio: Float?) {
         resetFit(callerRatio ?: (iw / ih))
     }
 
-    // ── рендер ──
+
 
     fun colorMatrix(): AndroidColorMatrix? =
         buildColorMatrix(filter, filterStrength, brightness, contrast, saturation, warmth, shadows, highlights)
@@ -770,7 +770,7 @@ private class EditorState(val bitmap: Bitmap, private val callerRatio: Float?) {
     fun snapshot() = EditSnapshot(crop, scale, center, theta, flipH, colorMatrix()?.array?.copyOf(), vignette)
 }
 
-// ───────────────────────────── UI ─────────────────────────────
+
 
 @Composable
 private fun EditorContent(
@@ -993,7 +993,7 @@ private fun DrawScope.drawEditor(state: EditorState, cropMode: Boolean) {
     val len = 22.dp.toPx()
     val half = sw / 2f
     val col = Color.White
-    // угловые скобки
+
     drawLine(col, Offset(c.left - half, c.top), Offset(c.left + len, c.top), strokeWidth = sw)
     drawLine(col, Offset(c.left, c.top - half), Offset(c.left, c.top + len), strokeWidth = sw)
     drawLine(col, Offset(c.right + half, c.top), Offset(c.right - len, c.top), strokeWidth = sw)
@@ -1292,7 +1292,7 @@ private fun makeThumb(src: Bitmap, size: Int): Bitmap {
     return scaled
 }
 
-// ───────────────────────────── Рендер результата ─────────────────────────────
+
 
 private fun renderAndSave(context: Context, bitmap: Bitmap, snap: EditSnapshot): Uri {
     val cropW = snap.crop.width
@@ -1329,10 +1329,10 @@ private fun renderAndSave(context: Context, bitmap: Bitmap, snap: EditSnapshot):
     }
 }
 
-// ───────────────────────────── Декодирование ─────────────────────────────
+
 
 private fun decodeOrientedBitmap(context: Context, uri: Uri): Bitmap {
-    // API 28+: ImageDecoder умеет HEIC/HEIF/AVIF/WebP и сам применяет EXIF-поворот.
+
     if (Build.VERSION.SDK_INT >= 28) {
         try {
             val source = ImageDecoder.createSource(context.contentResolver, uri)

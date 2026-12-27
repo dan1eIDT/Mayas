@@ -59,6 +59,7 @@ dependencies {
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.storage)
     implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.kotlinx.serialization.json)
 
     // Compose — один BOM
     implementation(platform(libs.androidx.compose.bom))

@@ -106,6 +106,7 @@ import com.dan1eidtj.mayas.core.ui.components.ImageCropEditorDialog
 import com.dan1eidtj.mayas.core.ui.components.ImageEditAspect
 import com.dan1eidtj.mayas.core.ui.components.cleanupEditedImage
 import com.dan1eidtj.mayas.storage.MediaKind
+import com.dan1eidtj.mayas.storage.ProfileVideoMedia
 import com.google.firebase.auth.FirebaseAuth
 import com.dan1eidtj.data.AppScope
 import kotlinx.coroutines.CancellationException
@@ -973,10 +974,109 @@ fun ProfileScreen(
         }
     }
 
+    var isUploadingAnimatedAvatar by remember { mutableStateOf(false) }
+
+    fun uploadAnimatedProfileMedia(uri: Uri, forBanner: Boolean) {
+        if (!isMyProfile || isGroup || currentMyUid.isBlank()) return
+        coroutineScope.launch {
+            if (forBanner) {
+                if (isUploadingBanner) return@launch
+                isUploadingBanner = true
+            } else {
+                if (isUploadingAnimatedAvatar) return@launch
+                isUploadingAnimatedAvatar = true
+            }
+            try {
+                when (val result = AnimatedProfileMedia.read(context, uri, forBanner)) {
+                    is AnimatedMediaResult.Failed -> {
+                        Toast.makeText(context, context.getString(result.error.messageRes), Toast.LENGTH_LONG).show()
+                    }
+                    is AnimatedMediaResult.Image, is AnimatedMediaResult.Video -> {
+                        val key = when (result) {
+                            is AnimatedMediaResult.Image -> B2MediaClient().uploadMedia(
+                                kind = MediaKind.AVATAR,
+                                ownerId = currentMyUid,
+                                bytes = result.bytes,
+                                contentType = result.contentType,
+                                extension = result.extension
+                            )
+                            is AnimatedMediaResult.Video -> {
+                                val stableId = System.currentTimeMillis().toString()
+                                try {
+                                    B2MediaClient().uploadFile(
+                                        kind = MediaKind.AVATAR,
+                                        file = result.videoFile,
+                                        contentType = "video/mp4",
+                                        extension = "mp4",
+                                        ownerId = currentMyUid,
+                                        namePrefix = ProfileVideoMedia.videoNamePrefix(forBanner),
+                                        stableFileId = stableId
+                                    )
+                                    B2MediaClient().uploadFile(
+                                        kind = MediaKind.AVATAR,
+                                        file = result.posterFile,
+                                        contentType = "image/jpeg",
+                                        extension = "jpg",
+                                        ownerId = currentMyUid,
+                                        namePrefix = ProfileVideoMedia.posterNamePrefix(forBanner),
+                                        stableFileId = stableId
+                                    )
+                                } finally {
+                                    result.videoFile.delete()
+                                    result.posterFile.delete()
+                                }
+                            }
+                            is AnimatedMediaResult.Failed -> return@launch
+                        }
+                        if (forBanner) {
+                            vm.db.collection("users").document(currentMyUid).update(
+                                mapOf("bannerUrl" to key, "bannerStyle" to "custom")
+                            ).await()
+                            bannerUrl = key
+                            bannerStyle = "custom"
+                        } else {
+                            vm.db.collection("users").document(currentMyUid).update(
+                                mapOf("avatarUrl" to key, "useCustomAvatar" to true)
+                            ).await()
+                            avatar = key
+                            useCustomAvatar = true
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ProfileScreen", "Не удалось загрузить анимированный файл профиля", e)
+                val message = if (e.message?.contains("NOT_MAYAS_PLUS_REQUIRED") == true) {
+                    R.string.animated_plus_required
+                } else {
+                    R.string.animated_upload_failed
+                }
+                Toast.makeText(context, context.getString(message), Toast.LENGTH_LONG).show()
+            } finally {
+                if (forBanner) isUploadingBanner = false else isUploadingAnimatedAvatar = false
+            }
+        }
+    }
+
+    val animatedAvatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) uploadAnimatedProfileMedia(uri, forBanner = false)
+    }
+
+    val animatedBannerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) uploadAnimatedProfileMedia(uri, forBanner = true)
+    }
+
     val bannerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null && isMyProfile && !isGroup && currentMyUid.isNotBlank()) {
-            imageEditPurpose = "banner"
-            imageToEditUri = uri
+            coroutineScope.launch {
+                if (AnimatedProfileMedia.isAnimated(context, uri)) {
+                    uploadAnimatedProfileMedia(uri, forBanner = true)
+                } else {
+                    imageEditPurpose = "banner"
+                    imageToEditUri = uri
+                }
+            }
         }
     }
 
@@ -1156,6 +1256,14 @@ fun ProfileScreen(
                         bannerStyle = bannerStyle,
                         bannerPlacement = bannerPlacement,
                         onBannerClick = { bannerLauncher.launch("image/*") },
+                        onBannerAnimatedClick = {
+                            if (isPremium) {
+                                animatedBannerPicker.launch(AnimatedProfileMedia.pickerMimeTypes)
+                            } else {
+                                Toast.makeText(context, context.getString(R.string.animated_plus_required), Toast.LENGTH_LONG).show()
+                                onNavigateToPremium()
+                            }
+                        },
                         onBannerStyleChange = { style -> updateProfileBannerStyle(style) },
                         onBannerPlacementChange = { placement -> updateProfileBannerPlacement(placement) },
                         isBannerUploading = isUploadingBanner,
@@ -1171,6 +1279,9 @@ fun ProfileScreen(
                         isEditing = isEditing,
                         emojiStatus = if (statusTagDisplayMode == "TAG_ONLY") "" else emojiStatus,
                         activeTag = profileActiveChannelTag,
+                        availableTags = availableChannelTags,
+                        isTagBusy = isChannelTagBusy,
+                        onToggleChannelTag = ::toggleMyChannelTag,
                         statusTagDisplayMode = statusTagDisplayMode,
                         onStatusTagDisplayModeChange = { statusTagDisplayMode = it },
                         verifiedIcon = verifiedIcon,
@@ -1210,17 +1321,6 @@ fun ProfileScreen(
                         onVerificationClick = { showVerificationDialog = true },
                         rank = profileRank
                     )
-                }
-
-                if (!isEditing && !isGroup && isMyProfile) {
-                    item {
-                        MyChannelTagsSection(
-                            tags = availableChannelTags,
-                            activeTag = profileActiveChannelTag,
-                            isBusy = isChannelTagBusy,
-                            onToggleTag = ::toggleMyChannelTag
-                        )
-                    }
                 }
 
                 if (!isEditing && !isGroup && !isMyProfile && statusTagDisplayMode != "STATUS_ONLY") {
@@ -1759,6 +1859,15 @@ fun ProfileScreen(
             onSystemIcon = {
                 showImagePicker = false
                 showIconPicker = true
+            },
+            onAnimated = {
+                showImagePicker = false
+                if (isPremium) {
+                    animatedAvatarPicker.launch(AnimatedProfileMedia.pickerMimeTypes)
+                } else {
+                    Toast.makeText(context, context.getString(R.string.animated_plus_required), Toast.LENGTH_LONG).show()
+                    onNavigateToPremium()
+                }
             }
         )
     }
@@ -2152,12 +2261,16 @@ private fun ProfileHeader(
     bannerStyle: String = "none",
     bannerPlacement: String = "PROFILE_ONLY",
     onBannerClick: () -> Unit = {},
+    onBannerAnimatedClick: () -> Unit = {},
     onBannerStyleChange: (String) -> Unit = {},
     onBannerPlacementChange: (String) -> Unit = {},
     isBannerUploading: Boolean = false,
     balance: Int = 0,
     showBalance: Boolean = true,
-    activeTag: ChannelTagUi? = null
+    activeTag: ChannelTagUi? = null,
+    availableTags: List<ChannelTagUi> = emptyList(),
+    isTagBusy: Boolean = false,
+    onToggleChannelTag: (ChannelTagUi) -> Unit = {}
 ) {
     val nameBrush = nameBrushOf(nameColor)
 
@@ -2295,6 +2408,31 @@ private fun ProfileHeader(
                         Text(stringResource(R.string.profile_banner_reset))
                     }
                 }
+                OutlinedButton(
+                    onClick = onBannerAnimatedClick,
+                    enabled = !isBannerUploading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Icon(Icons.Default.Gif, contentDescription = null, tint = MayasTheme.GlowGold)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.animated_banner_label),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            stringResource(R.string.animated_plus_hint),
+                            color = MayasTheme.TextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -2398,8 +2536,8 @@ private fun ProfileHeader(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Секция "Имя и юзернейм" — сгруппированы в одной карточке,
-                // как в Telegram (там это первый экран редактора профиля).
+
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2473,7 +2611,17 @@ private fun ProfileHeader(
                     }
                 }
 
-                if (!isGroup) {
+                if (!isGroup && isMyProfile) {
+                    EditorChannelTagPicker(
+                        name = name,
+                        tags = availableTags,
+                        activeTag = activeTag,
+                        isBusy = isTagBusy,
+                        displayMode = statusTagDisplayMode,
+                        onDisplayModeChange = onStatusTagDisplayModeChange,
+                        onToggleTag = onToggleChannelTag
+                    )
+                } else if (!isGroup) {
                     Column(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(MayasTheme.Surface).padding(16.dp),
@@ -2500,8 +2648,8 @@ private fun ProfileHeader(
                     }
                 }
 
-                // Секция "О себе" — своя карточка, как Bio в Telegram (текст-подсказка
-                // под полем, а не внутри общего блока с именем).
+
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2539,7 +2687,7 @@ private fun ProfileHeader(
                     )
                 }
 
-                // Секция "Номер телефона" — отдельная карточка, только для своего профиля.
+
                 if (isMyProfile && !isGroup) {
                     Column(
                         modifier = Modifier
@@ -2654,8 +2802,8 @@ private fun ProfileHeader(
                             onClick = onVerificationClick
                         )
                     }
-                    // Глобальный ранг (модератор/админ/овнер) — отдельно от верификации,
-                    // ничего не рисуется для обычного юзера (rank == USER).
+
+
                     if (rank != Rank.USER) {
                         Spacer(Modifier.width(6.dp))
                         AdminLevelBadge(rank = rank, size = 20.dp)
@@ -2834,10 +2982,13 @@ private fun ProfileInfoSection(
 }
 
 @Composable
-private fun MyChannelTagsSection(
+private fun EditorChannelTagPicker(
+    name: String,
     tags: List<ChannelTagUi>,
     activeTag: ChannelTagUi?,
     isBusy: Boolean,
+    displayMode: String,
+    onDisplayModeChange: (String) -> Unit,
     onToggleTag: (ChannelTagUi) -> Unit
 ) {
     val displayedTags = remember(tags, activeTag) {
@@ -2846,30 +2997,65 @@ private fun MyChannelTagsSection(
             .distinctBy { if (it.tagId.isNotBlank()) "${it.channelId}:${it.tagId}" else it.channelId }
             .sortedBy { it.channelName.lowercase(Locale.ROOT) }
     }
+    fun isActive(tag: ChannelTagUi): Boolean = activeTag?.let { active ->
+        active.channelId == tag.channelId &&
+            (active.tagId.isBlank() || tag.tagId.isBlank() || active.tagId == tag.tagId)
+    } == true
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(MayasTheme.Surface)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Label, contentDescription = null, tint = MayasTheme.Accent, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                stringResource(R.string.my_channel_tags_title),
-                color = MayasTheme.TextPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
+            Icon(Icons.Default.Label, contentDescription = null, tint = MayasTheme.Accent, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    stringResource(R.string.my_channel_tags_title),
+                    color = MayasTheme.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    stringResource(R.string.my_channel_tags_hint),
+                    color = MayasTheme.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
         }
-        Text(
-            stringResource(R.string.my_channel_tags_hint),
-            color = MayasTheme.TextSecondary,
-            fontSize = 12.sp
-        )
+
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MayasTheme.SurfaceVariant.copy(alpha = 0.45f))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                stringResource(R.string.tag_picker_preview),
+                color = MayasTheme.TextSecondary,
+                fontSize = 11.sp
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    name.ifBlank { "…" },
+                    color = MayasTheme.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (activeTag != null && displayMode != "STATUS_ONLY") {
+                    ChannelTagBadge(label = activeTag.label, style = activeTag.style)
+                }
+            }
+        }
 
         if (displayedTags.isEmpty()) {
             Text(
@@ -2878,26 +3064,36 @@ private fun MyChannelTagsSection(
                 fontSize = 13.sp
             )
         } else {
-            displayedTags.forEach { tag ->
-                val isActive = activeTag?.let { active ->
-                    active.channelId == tag.channelId &&
-                            (active.tagId.isBlank() || tag.tagId.isBlank() || active.tagId == tag.tagId)
-                } == true
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MayasTheme.SurfaceVariant.copy(alpha = 0.45f))
-                        .padding(start = 10.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TagChoiceCard(
+                    selected = activeTag == null,
+                    enabled = !isBusy,
+                    onClick = { if (activeTag != null) onToggleTag(activeTag) }
                 ) {
-                    ChannelTagBadge(label = tag.label, style = tag.style)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Icon(Icons.Default.Block, null, tint = MayasTheme.TextSecondary, modifier = Modifier.size(22.dp))
+                    Text(
+                        stringResource(R.string.tag_picker_none),
+                        color = MayasTheme.TextPrimary,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp
+                    )
+                }
+                displayedTags.forEach { tag ->
+                    val selected = isActive(tag)
+                    TagChoiceCard(
+                        selected = selected,
+                        enabled = !isBusy,
+                        onClick = { if (!selected) onToggleTag(tag) }
+                    ) {
+                        ChannelTagBadge(label = tag.label, style = tag.style)
                         Text(
                             tag.name,
                             color = MayasTheme.TextPrimary,
                             fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2909,18 +3105,68 @@ private fun MyChannelTagsSection(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    TextButton(
-                        onClick = { onToggleTag(tag) },
-                        enabled = !isBusy
-                    ) {
-                        Text(
-                            stringResource(if (isActive) R.string.my_channel_tag_take_off else R.string.my_channel_tag_put_on),
-                            color = if (isActive) MayasTheme.ErrorRed else MayasTheme.Accent
-                        )
-                    }
                 }
             }
         }
+
+        HorizontalDivider(color = MayasTheme.TextSecondary.copy(alpha = 0.15f))
+
+        Text(
+            stringResource(R.string.status_tag_display_mode),
+            color = MayasTheme.TextPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("BOTH", "STATUS_ONLY", "TAG_ONLY").forEach { mode ->
+                FilterChip(
+                    selected = displayMode == mode,
+                    onClick = { onDisplayModeChange(mode) },
+                    label = {
+                        Text(
+                            stringResource(
+                                when (mode) {
+                                    "STATUS_ONLY" -> R.string.status_tag_status_only
+                                    "TAG_ONLY" -> R.string.status_tag_tag_only
+                                    else -> R.string.status_tag_both
+                                }
+                            )
+                        )
+                    }
+                )
+            }
+        }
+        Text(stringResource(R.string.status_tag_display_note), color = MayasTheme.TextSecondary, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun TagChoiceCard(
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = Modifier
+            .width(136.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+            .clip(shape)
+            .background(if (selected) MayasTheme.Accent.copy(alpha = 0.14f) else MayasTheme.SurfaceVariant.copy(alpha = 0.45f))
+            .border(1.5.dp, if (selected) MayasTheme.Accent else Color.Transparent, shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (selected) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Icon(Icons.Default.CheckCircle, null, tint = MayasTheme.Accent, modifier = Modifier.size(16.dp))
+            }
+        }
+        content()
     }
 }
 
@@ -3055,6 +3301,17 @@ private fun EditChannelTagDialog(
         title = { Text(stringResource(R.string.channel_tag_configure), color = MayasTheme.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MayasTheme.SurfaceVariant.copy(alpha = 0.35f))
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ChannelTagBadge(label = label.trim().ifBlank { "TAG" }, style = style)
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(24) },
@@ -3073,16 +3330,45 @@ private fun EditChannelTagDialog(
                 )
                 Text(stringResource(R.string.channel_tag_style_label), color = MayasTheme.TextSecondary, fontSize = 12.sp)
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     styles.forEach { (value, labelId) ->
-                        FilterChip(
-                            selected = style == value,
-                            onClick = { style = value },
-                            enabled = !isSaving,
-                            label = { Text(stringResource(labelId)) }
-                        )
+                        val swatch = channelTagColor(value)
+                        val selected = style == value
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !isSaving) { style = value }
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch.copy(alpha = 0.22f))
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) swatch else swatch.copy(alpha = 0.45f),
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(Icons.Default.Check, null, tint = swatch, modifier = Modifier.size(20.dp))
+                                } else {
+                                    Box(Modifier.size(14.dp).clip(CircleShape).background(swatch))
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(labelId),
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                color = if (selected) swatch else MayasTheme.TextSecondary
+                            )
+                        }
                     }
                 }
                 Text(stringResource(if (removeTag) R.string.channel_tag_empty_removes else R.string.channel_tag_limit_help), color = MayasTheme.TextSecondary, fontSize = 11.sp)

@@ -316,14 +316,66 @@
     <string name="mesh_info_delivered_at">Подтверждено</string>
     <string name="mesh_info_attempts">Попыток отправки</string>
     <string name="mesh_info_id">ID сообщения</string>
+    <string name="cloud_chat_status">Облачный чат · история синхронизируется между устройствами</string>
 
 
 
-
-
-
-
-    </resources>
+    <string name="signal_chat_removed_status">Старый защищённый чат · нужен сброс</string>
+    <string name="signal_chat_removed_banner">Секретные чаты Signal удалены из Mayas. Этот чат нужно перевести в обычный облачный. Старая переписка в нём недоступна.</string>
+    <string name="signal_chat_reset_action">Сбросить</string>
+    <string name="signal_chat_reset_title">Перевести чат в облачный?</string>
+    <string name="signal_chat_reset_description">Старые сообщения этого защищённого чата были зашифрованы только ключами старого устройства и не могут быть прочитаны. Чат станет обычным облачным, и вы сможете снова переписываться на любом устройстве.</string>
+    <string name="signal_chat_reset_confirm">Перевести</string>
+    <string name="signal_chat_reset_failed">Не удалось перевести чат. Попробуйте позже.</string>
+    <string name="signal_chat_removed_send_blocked">Сначала переведите этот чат в обычный облачный режим.</string>
+    <string name="comments_title">Комментарии</string>
+    <string name="comments_open">Комментарии · %1$d</string>
+    <string name="comments_hint">Комментарий</string>
+    <string name="comments_reply">Ответить</string>
+    <string name="comments_edit">Изменить</string>
+    <string name="comments_delete">Удалить</string>
+    <string name="comments_edited">изменено</string>
+    <string name="comments_load_more">Показать ещё</string>
+    <string name="comments_rate_limited">Слишком часто. Подожди минуту</string>
+    <string name="comments_disabled">Комментарии отключены</string>
+    <string name="comments_failed">Не получилось, попробуй ещё раз</string>
+    <string name="comments_enable">Включить комментарии</string>
+    <string name="comments_disable">Отключить комментарии</string>
+    <string name="comments_all">← Все комментарии</string>
+    <string name="comments_thread">Открыть ветку</string>
+    <string name="comments_copy_link">Копировать ссылку</string>
+    <string name="discussion_title">Группа обсуждений</string>
+    <string name="discussion_open">Открыть обсуждение</string>
+    <string name="discussion_empty">У тебя нет своих групп</string>
+    <string name="discussion_unlink">Отвязать</string>
+    <string name="discussion_close">Закрыть</string>
+    <string name="comments_restrict">Запретить комментировать</string>
+    <string name="comments_restricted">Тебе запретили комментировать в этом канале</string>
+    <string name="comments_slow_mode">Медленный режим, подожди немного</string>
+    <string name="manage_title">Управление каналом</string>
+    <string name="manage_slow_mode">Медленный режим комментариев</string>
+    <string name="manage_seconds">%1$d с</string>
+    <string name="manage_restricted">Без права комментировать</string>
+    <string name="manage_allow">Разрешить</string>
+    <string name="manage_empty">Пусто</string>
+    <string name="manage_log">История действий</string>
+    <string name="log_comments_on">включил комментарии</string>
+    <string name="log_comments_off">отключил комментарии</string>
+    <string name="log_comment_delete">удалил чужой комментарий</string>
+    <string name="log_post_delete">удалил пост</string>
+    <string name="log_restrict">запретил комментировать</string>
+    <string name="log_unrestrict">разрешил комментировать</string>
+    <string name="log_slowmode">изменил медленный режим</string>
+    <string name="log_discussion_link">привязал группу обсуждений</string>
+    <string name="log_discussion_unlink">отвязал группу обсуждений</string>
+    <string name="poll_new">Опрос</string>
+    <string name="poll_question">Вопрос</string>
+    <string name="poll_option">Вариант %1$d</string>
+    <string name="poll_add_option">Добавить вариант</string>
+    <string name="poll_publish">Опубликовать</string>
+    <string name="poll_votes">Голосов: %1$d</string>
+    <string name="chat_unprotected_label">⚠ Без защиты сервера</string>
+</resources>
 
 
 

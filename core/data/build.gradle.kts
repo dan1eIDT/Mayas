@@ -63,9 +63,10 @@ dependencies {
 
     // coil
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
     implementation(libs.kotlinx.coroutines.play.services)
 
-    // Нормализация и валидация номеров телефона (общая для всех модулей)
+
     implementation(libs.libphonenumber)
     implementation(libs.okhttp)
 

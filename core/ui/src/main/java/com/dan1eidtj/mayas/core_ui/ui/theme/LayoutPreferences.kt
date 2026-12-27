@@ -86,7 +86,7 @@ object LayoutPreferences {
             ?.split(ITEMS_DELIMITER)
             ?.filter { it.isNotBlank() }
 
-        // Если сохранённый порядок повреждён/устарел (набор пунктов изменился) — используем дефолт
+
         val itemsOrder = if (savedOrder != null && savedOrder.toSet() == defaults.itemsOrder.toSet()) {
             savedOrder
         } else {

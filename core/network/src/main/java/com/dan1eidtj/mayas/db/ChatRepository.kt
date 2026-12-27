@@ -6,6 +6,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.dan1eidtj.mayas.crypto.ChatEncryptionMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.tasks.await
 
@@ -47,6 +48,15 @@ class ChatRepository(context: Context) {
 
                     val resolvedGroupAvatarUrl = doc.getString("groupAvatarUrl") ?: doc.getString("groupAvatar")
 
+                    val encryptionModeFields = buildMap<String, Any?> {
+                        if (doc.contains("encryptionMode")) put("encryptionMode", doc.get("encryptionMode"))
+                        if (doc.contains("cryptoProtocol")) put("cryptoProtocol", doc.get("cryptoProtocol"))
+                        if (doc.contains("cryptoVersion")) put("cryptoVersion", doc.get("cryptoVersion"))
+                        if (doc.contains("cryptoEpoch")) put("cryptoEpoch", doc.get("cryptoEpoch"))
+                    }
+                    val parsedEncryptionMode = ChatEncryptionMode.fromFirestore(encryptionModeFields)
+                    val encryptionMode = parsedEncryptionMode.name
+
                     ChatEntity(
                         chatId = doc.id,
                         isGroup = isGroup,
@@ -60,7 +70,11 @@ class ChatRepository(context: Context) {
                         } else {
                             doc.getBoolean("useCustomAvatar") ?: false
                         },
-                        lastMessage = doc.getString("lastMessage"),
+                        lastMessage = if (parsedEncryptionMode == ChatEncryptionMode.LEGACY) {
+                            doc.getString("lastMessage")
+                        } else {
+                            null
+                        },
                         unreadCount = (doc.getLong("unreadCount_$userId") ?: 0L).toInt(),
                         updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
                         description = doc.getString("description"),
@@ -85,7 +99,15 @@ class ChatRepository(context: Context) {
                         partnerRank = existing?.partnerRank ?: 0,
                         typingText = null,
                         isSavedMessages = isSavedMessages,
-                        draftText = doc.getString("draft_$userId")
+                        draftText = if (parsedEncryptionMode == ChatEncryptionMode.LEGACY) {
+                            doc.getString("draft_$userId")
+                        } else {
+                            null
+                        },
+                        encryptionMode = encryptionMode,
+                        cryptoVersion = (doc.getLong("cryptoVersion") ?: 0L).toInt(),
+                        cryptoProtocol = doc.getString("cryptoProtocol") ?: "",
+                        cryptoEpoch = doc.getLong("cryptoEpoch") ?: 0L
                     )
                 } catch (e: Exception) {
                     Log.e("ChatRepository", "Ошибка конвертации чата ${doc.id}", e)
@@ -205,6 +227,14 @@ class ChatRepository(context: Context) {
     suspend fun loadMoreMessages(chatId: String, offset: Int): List<MessageEntity> {
         return messageDao.getMessagesPaged(chatId, limit = 50, offset = offset)
     }
+    suspend fun clearDraftLocally(chatId: String) {
+        try {
+            chatDao.clearDraft(chatId)
+        } catch (e: Exception) {
+            Log.e("ChatRepository", "Ошибка удаления локального черновика $chatId", e)
+        }
+    }
+
     suspend fun deleteMessageLocally(messageId: String) {
         try {
             messageDao.deleteMessageById(messageId)

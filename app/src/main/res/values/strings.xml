@@ -29,4 +29,8 @@
     <string name="phone_required_blocked_desc">С 1 декабря 2026 года для использования Mayas необходимо привязать номер телефона. Добавь номер в своём профиле, чтобы продолжить пользоваться приложением.</string>
     <string name="phone_required_add_action">Добавить номер</string>
     <string name="phone_required_later_action">Позже</string>
+    <string name="connection_channel_name">Постоянное соединение</string>
+    <string name="connection_channel_desc">Тихое уведомление, пока приложение держит соединение с сервером для мгновенных сообщений</string>
+    <string name="connection_notification_title">Mayas на связи</string>
+    <string name="connection_notification_text">Сообщения приходят мгновенно</string>
 </resources>

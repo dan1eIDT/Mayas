@@ -3,6 +3,7 @@ package com.dan1eidtj.mayas.mesh
 
 import android.content.Context
 import android.os.Build
+import com.dan1eidtj.mayas.security.LocalDataCipher
 import java.security.SecureRandom
 import java.security.MessageDigest
 import org.json.JSONArray
@@ -13,7 +14,33 @@ internal class MeshPrefs(context: Context) {
         private const val TRUSTED_KEY_MAX_AGE_MS = 30L * 24L * 60L * 60L * 1000L
     }
 
-    private val prefs = context.applicationContext.getSharedPreferences("mayas_mesh", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("mayas_mesh", Context.MODE_PRIVATE)
+
+    private fun readSensitiveJson(key: String, defaultValue: String): String {
+        val stored = prefs.getString(key, null) ?: return defaultValue
+        if (LocalDataCipher.isEncrypted(stored)) {
+            return LocalDataCipher.decrypt(appContext, "mesh-private-state", key, stored)
+        }
+
+
+        runCatching {
+            LocalDataCipher.encrypt(appContext, "mesh-private-state", key, stored)
+        }.onSuccess { encrypted ->
+            prefs.edit().putString(key, encrypted).apply()
+        }
+        return stored
+    }
+
+    private fun writeSensitiveJson(key: String, value: String) {
+        val existing = prefs.getString(key, null)
+        if (existing != null && LocalDataCipher.isEncrypted(existing)) {
+
+            LocalDataCipher.decrypt(appContext, "mesh-private-state", key, existing)
+        }
+        val encrypted = LocalDataCipher.encrypt(appContext, "mesh-private-state", key, value)
+        prefs.edit().putString(key, encrypted).apply()
+    }
 
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", false)
@@ -73,7 +100,7 @@ internal class MeshPrefs(context: Context) {
     }
 
     fun loadMessages(): List<MeshMessage> = runCatching {
-        val raw = prefs.getString("messageHistory", "[]") ?: "[]"
+        val raw = readSensitiveJson("messageHistory", "[]")
         val array = JSONArray(raw)
         buildList {
             for (index in 0 until array.length()) {
@@ -136,11 +163,11 @@ internal class MeshPrefs(context: Context) {
                 }
             )
         }
-        prefs.edit().putString("messageHistory", array.toString()).apply()
+        writeSensitiveJson("messageHistory", array.toString())
     }
 
     fun loadPendingDirectMessages(): List<MeshPendingDirectMessage> = runCatching {
-        val raw = prefs.getString("pendingDirectMessages", "[]") ?: "[]"
+        val raw = readSensitiveJson("pendingDirectMessages", "[]")
         val array = JSONArray(raw)
         buildList {
             for (index in 0 until array.length()) {
@@ -189,7 +216,7 @@ internal class MeshPrefs(context: Context) {
                 }
             )
         }
-        prefs.edit().putString("pendingDirectMessages", array.toString()).apply()
+        writeSensitiveJson("pendingDirectMessages", array.toString())
     }
 
 }

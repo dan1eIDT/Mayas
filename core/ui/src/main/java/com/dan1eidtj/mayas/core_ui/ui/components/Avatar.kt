@@ -22,9 +22,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.decode.BitmapFactoryDecoder
 import coil.request.ImageRequest
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
 
+
+private val AnimatedAvatarMinSize = 80.dp
 
 sealed class UserAvatar {
     data class Custom(val url: String) : UserAvatar()
@@ -42,7 +45,8 @@ fun MayasAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 116.dp,
     useCustomAvatar: Boolean = true,
-    frameType: String = "rainbow"
+    frameType: String = "rainbow",
+    videoPosterKey: String? = null
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "PremiumGlow")
     val angle by infiniteTransition.animateFloat(
@@ -125,6 +129,9 @@ fun MayasAvatar(
                     model = ImageRequest.Builder(LocalContext.current)
                         .data(url)
                         .crossfade(true)
+                        .apply {
+                            if (size < AnimatedAvatarMinSize) decoderFactory(BitmapFactoryDecoder.Factory())
+                        }
                         .listener(
                             onError = { _, result ->
                                 android.util.Log.e(
@@ -139,6 +146,9 @@ fun MayasAvatar(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
+                if (size >= AnimatedAvatarMinSize && !videoPosterKey.isNullOrBlank()) {
+                    ProfileVideoOverlay(posterKey = videoPosterKey, modifier = Modifier.fillMaxSize())
+                }
             } else {
                 ProfileIcon(icon = icon, size = if (size < 60.dp) 24.dp else 58.dp)
             }
@@ -216,6 +226,7 @@ fun UserAvatarView(
         useCustomAvatar = useCustomAvatar && !resolvedAvatarUrl.isNullOrBlank(),
         frameType = frameType,
         size = size,
-        modifier = modifier
+        modifier = modifier,
+        videoPosterKey = avatarUrl
     )
 }

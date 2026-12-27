@@ -10,8 +10,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.net.SocketTimeoutException
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
+import com.dan1eidtj.mayas.net.MayasHttp
+import com.dan1eidtj.mayas.net.await
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 sealed class PushNotifyResult {
     data object Success : PushNotifyResult()
@@ -81,53 +84,28 @@ class CallPushNotifier {
     ): PushNotifyResult {
         return try {
 
-            val url = URL("${Configtebeblat.functionUrl}call")
-            Log.d("CallPushNotifier", "Connecting to $url")
-
-            val connection = url.openConnection() as HttpsURLConnection
-            connection.apply {
-                requestMethod = "POST"
-                doOutput = true
-                doInput = true
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Authorization", "Bearer $idToken")
-            }
-
             val body = JSONObject().apply {
                 put("token", receiverToken)
                 put("callId", session.callId)
                 put("callerId", session.callerId)
                 put("callType", session.type.name)
             }
+            val request = Request.Builder()
+                .url("${Configtebeblat.functionUrl}call")
+                .header("Authorization", "Bearer $idToken")
+                .post(body.toString().toRequestBody("application/json; charset=UTF-8".toMediaType()))
+                .build()
 
-            Log.d("CallPushNotifier", "Connecting...")
-            connection.connect()
-            Log.d("CallPushNotifier", "Connected!")
-
-            connection.outputStream.use {
-                it.write(body.toString().toByteArray(Charsets.UTF_8))
-                it.flush()
-            }
-
-            val responseCode = connection.responseCode
-
-            if (responseCode !in 200..299) {
-                val errorBody = connection.errorStream?.bufferedReader()?.readText()
-                Log.e("CallPushNotifier", "HTTP $responseCode: $errorBody")
-                connection.disconnect()
-
-                return if (responseCode == 401) {
-                    PushNotifyResult.Error("401 Unauthorized")
+            MayasHttp.noRetry.newCall(request).await().use { response ->
+                if (response.isSuccessful) {
+                    PushNotifyResult.Success
                 } else {
-                    PushNotifyResult.Error("Сервер уведомлений недоступен")
+                    Log.e("CallPushNotifier", "HTTP ${response.code}: ${response.body?.string()}")
+                    PushNotifyResult.Error(
+                        if (response.code == 401) "401 Unauthorized" else "Сервер уведомлений недоступен"
+                    )
                 }
             }
-
-            connection.disconnect()
-            Log.d("CallPushNotifier", "Push отправлен")
-            PushNotifyResult.Success
 
         } catch (e: SocketTimeoutException) {
             Log.e("CallPushNotifier", "Таймаут соединения с сервером уведомлений", e)

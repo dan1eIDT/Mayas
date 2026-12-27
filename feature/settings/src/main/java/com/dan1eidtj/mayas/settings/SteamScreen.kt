@@ -109,8 +109,8 @@ fun SteamScreen(onBack: () -> Unit) {
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        // Первый ON_RESUME стреляет сразу при подписке, его пропускаем:
-        // первую загрузку и так делает LaunchedEffect.
+
+
         var firstResume = true
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {

@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 dan1eIDT */
 package com.dan1eidtj.mayas.feature
 
+import com.dan1eidtj.mayas.crypto.ChatEncryptionMode
+import com.dan1eidtj.data.BackendApi
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -12,7 +14,9 @@ object NotificationReplySender {
         NOT_DIRECT_CHAT,
         NOT_PARTICIPANT,
         PROFILE_UNAVAILABLE,
-        BLOCKED
+        INVALID_MESSAGE,
+        BLOCKED,
+        UNSUPPORTED_CHAT
     }
 
     data class Result(
@@ -23,71 +27,45 @@ object NotificationReplySender {
         val messageId: String? = null
     )
 
+    /**
+     * Commits a Telegram-style cloud message from the notification action.
+     */
     suspend fun send(
         db: FirebaseFirestore,
         chatId: String,
         senderUid: String,
         text: String
     ): Result {
+        val normalizedText = text.trim()
+        if (normalizedText.isBlank()) return Result(false, Failure.INVALID_MESSAGE)
+
         val chatRef = db.collection("chats").document(chatId)
-        val senderRef = db.collection("users").document(senderUid)
         val messageRef = chatRef.collection("messages").document()
+        val chat = chatRef.get().await()
+        if (!chat.exists()) return Result(false, Failure.CHAT_NOT_FOUND)
+        if (!DirectMessagePolicy.isDirectChat(chat)) return Result(false, Failure.NOT_DIRECT_CHAT)
+        val participants = ((chat.get("participants") as? List<*>)
+            ?: (chat.get("members") as? List<*>))?.filterIsInstance<String>().orEmpty()
+        if (senderUid !in participants || participants.size != 2) return Result(false, Failure.NOT_PARTICIPANT)
+        if (ChatEncryptionMode.fromFirestore(chat.data ?: emptyMap()) != ChatEncryptionMode.LEGACY) {
+            return Result(false, Failure.UNSUPPORTED_CHAT)
+        }
+        val peerUid = DirectMessagePolicy.peerUid(chat, senderUid)
+            ?: return Result(false, Failure.NOT_PARTICIPANT)
+        if (!DirectMessagePolicy.canSendNow(db, chatRef, senderUid)) return Result(false, Failure.BLOCKED)
+        val profile = db.collection("users").document(senderUid).get().await()
+        if (!profile.exists()) return Result(false, Failure.PROFILE_UNAVAILABLE)
+        val senderName = profile.getString("name")?.takeIf { it.isNotBlank() }
+            ?: profile.getString("username")?.takeIf { it.isNotBlank() } ?: "Mayas"
+        BackendApi.sendCloudChatMessage(chatId, messageRef.id, mapOf("type" to "TEXT", "text" to normalizedText))
+        Result(accepted = true, peerUid = peerUid, senderName = senderName, messageId = messageRef.id)
 
-        return db.runTransaction { transaction ->
-            val chat = transaction.get(chatRef)
-            if (!chat.exists()) {
-                return@runTransaction Result(false, Failure.CHAT_NOT_FOUND)
-            }
-            if (!DirectMessagePolicy.isDirectChat(chat)) {
-                return@runTransaction Result(false, Failure.NOT_DIRECT_CHAT)
-            }
-
-            val participants = ((chat.get("participants") as? List<*>)
-                ?: (chat.get("members") as? List<*>))
-                ?.filterIsInstance<String>()
-                .orEmpty()
-            if (senderUid !in participants || participants.size != 2) {
-                return@runTransaction Result(false, Failure.NOT_PARTICIPANT)
-            }
-
-            val peerUid = DirectMessagePolicy.peerUid(chat, senderUid)
-                ?: return@runTransaction Result(false, Failure.NOT_PARTICIPANT)
-            val sender = transaction.get(senderRef)
-            if (!sender.exists()) {
-                return@runTransaction Result(false, Failure.PROFILE_UNAVAILABLE)
-            }
-            if (!DirectMessagePolicy.canSendInTransaction(transaction, db, chat, senderUid)) {
-                return@runTransaction Result(false, Failure.BLOCKED)
-            }
-
-            val senderName = sender.getString("name")
-                ?.takeIf { it.isNotBlank() }
-                ?: sender.getString("username")?.takeIf { it.isNotBlank() }
-                ?: senderUid
-
-            transaction.set(
-                messageRef,
-                mapOf(
-                    "text" to text,
-                    "senderId" to senderUid,
-                    "senderName" to senderName,
-                    "readBy" to listOf(senderUid),
-                    "timestamp" to FieldValue.serverTimestamp(),
-                    "messageState" to MessageState.SENT,
-                    "isPremium" to (sender.getBoolean("isPremium") ?: false),
-                    "isSilent" to false
-                )
-            )
-            transaction.update(
-                chatRef,
-                mapOf(
-                    "lastMessage" to text,
-                    "lastSenderId" to senderUid,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                    "unreadCount_$peerUid" to FieldValue.increment(1)
-                )
-            )
-            Result(true, peerUid = peerUid, senderName = senderName, messageId = messageRef.id)
-        }.await()
+        return Result(
+            accepted = true,
+            peerUid = peerUid,
+            senderName = senderName,
+            messageId = messageRef.id
+        )
     }
+
 }

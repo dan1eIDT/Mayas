@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -85,6 +86,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.dan1eidtj.chat.R
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.feature.ChatVM
 import com.dan1eidtj.mayas.core_ui.ui.components.UserAvatarView
 import com.dan1eidtj.mayas.storage.MediaFileCache
 import kotlinx.coroutines.launch
@@ -198,6 +200,7 @@ private fun StoryGroupPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val chatVM: ChatVM = viewModel()
     val focusManager = LocalFocusManager.current
 
     var list by remember(group.owner.uid) { mutableStateOf(group.stories) }
@@ -447,18 +450,15 @@ private fun StoryGroupPage(
                                     showReactions = false
                                     floatingEmoji = emoji
                                     StoryRepository.react(story, myUid, emoji)
-                                    scope.launch {
-                                        val result = runCatching {
-                                            StoryRepository.sendReply(story, myUid, myName, emoji, replyLabel)
+                                    chatVM.sendStoryReply(
+                                        peerUid = story.ownerUid,
+                                        text = emoji,
+                                        storyLabel = replyLabel,
+                                        senderDisplayName = myName,
+                                        onError = {
+                                            Toast.makeText(context, R.string.story_reply_failed, Toast.LENGTH_SHORT).show()
                                         }
-                                        if (result.isFailure) {
-                                            Toast.makeText(
-                                                context,
-                                                context.getString(R.string.story_reply_failed),
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    }
+                                    )
                                 }
                             )
                         }
@@ -488,18 +488,20 @@ private fun StoryGroupPage(
                     if (replyText.isNotBlank()) {
                         IconButton(onClick = {
                             val text = replyText
-                            replyText = ""
-                            focusManager.clearFocus()
-                            scope.launch {
-                                val result = runCatching {
-                                    StoryRepository.sendReply(story, myUid, myName, text, replyLabel)
+                            chatVM.sendStoryReply(
+                                peerUid = story.ownerUid,
+                                text = text,
+                                storyLabel = replyLabel,
+                                senderDisplayName = myName,
+                                onSuccess = {
+                                    if (replyText == text) replyText = ""
+                                    focusManager.clearFocus()
+                                    Toast.makeText(context, sentText, Toast.LENGTH_SHORT).show()
+                                },
+                                onError = {
+                                    Toast.makeText(context, R.string.story_reply_failed, Toast.LENGTH_SHORT).show()
                                 }
-                                Toast.makeText(
-                                    context,
-                                    if (result.isSuccess) sentText else context.getString(R.string.story_reply_failed),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            )
                         }) {
                             Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), tint = Color.White)
                         }

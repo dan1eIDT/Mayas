@@ -66,6 +66,7 @@ import androidx.compose.ui.util.lerp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
+import com.dan1eidtj.mayas.core_ui.ui.components.ProfileVideoOverlay
 import com.dan1eidtj.mayas.core_ui.ui.components.UserAvatarView
 import com.dan1eidtj.mayas.storage.MediaFileCache
 import com.dan1eidtj.profile.R
@@ -486,6 +487,12 @@ internal fun ProfileBannerBackdrop(
                         scaleY = settle
                         alpha = appear.value
                     }
+            )
+            ProfileVideoOverlay(
+                posterKey = bannerUrl,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (parallax) Modifier.requiredHeight(BannerExpanded) else Modifier.fillMaxSize())
             )
         } else if (palette != null) {
             AuroraBackdrop(palette = palette, modifier = Modifier.fillMaxSize())

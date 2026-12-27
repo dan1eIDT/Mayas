@@ -13,19 +13,23 @@ object NotificationPrefs {
     const val KEY_GROUP_MESSAGES = "notifGroupMessages"
     const val KEY_CALLS = "notifCalls"
 
+    const val KEY_KEEP_ALIVE = "keepAlive"
+    const val PREFS_FILE = PREFS_NAME
+
     fun pushEnabled(context: Context): Boolean = get(context, KEY_PUSH_ENABLED)
     fun soundEnabled(context: Context): Boolean = get(context, KEY_SOUND)
     fun vibrationEnabled(context: Context): Boolean = get(context, KEY_VIBRATION)
     fun previewEnabled(context: Context): Boolean = get(context, KEY_PREVIEW)
     fun groupMessagesEnabled(context: Context): Boolean = get(context, KEY_GROUP_MESSAGES)
     fun callsEnabled(context: Context): Boolean = get(context, KEY_CALLS)
+    fun keepAliveEnabled(context: Context): Boolean = get(context, KEY_KEEP_ALIVE, defaultValue = false)
 
     fun set(context: Context, key: String, value: Boolean) {
         prefs(context).edit().putBoolean(key, value).apply()
     }
 
-    private fun get(context: Context, key: String): Boolean =
-        prefs(context).getBoolean(key, true)
+    private fun get(context: Context, key: String, defaultValue: Boolean = true): Boolean =
+        prefs(context).getBoolean(key, defaultValue)
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

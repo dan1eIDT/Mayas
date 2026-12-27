@@ -7,8 +7,8 @@ import android.content.Intent
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
+import com.dan1eidtj.data.BackendApi
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CancellationException
@@ -79,17 +79,14 @@ class NotificationMarkReadReceiver : BroadcastReceiver() {
             val page = query.get().await()
             if (page.isEmpty) break
 
-            val batch = db.batch()
-            var writeCount = 0
-            for (message in page.documents) {
-                if (message.getString("senderId") == uid) continue
-                if (message.getString("messageState") == "SCHEDULED") continue
-                val readers = message.get(readField) as? List<*> ?: emptyList<Any>()
-                if (uid in readers) continue
-                batch.update(message.reference, readField, FieldValue.arrayUnion(uid))
-                writeCount++
+            val unreadMessageIds = page.documents.filter { message ->
+                message.getString("senderId") != uid
+                    && message.getString("messageState") != "SCHEDULED"
+                    && uid !in (message.get(readField) as? List<*> ?: emptyList<Any>())
+            }.map { it.id }
+            if (unreadMessageIds.isNotEmpty()) {
+                BackendApi.updateCloudChatReceipts(chatId, unreadMessageIds, readField)
             }
-            if (writeCount > 0) batch.commit().await()
 
             scanned += page.size()
             val last = page.documents.last()

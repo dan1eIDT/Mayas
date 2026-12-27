@@ -40,7 +40,7 @@ class YandexProvider : AdsProvider {
 
     private var pendingReward: (() -> Unit)? = null
 
-    // Одна-единственная цепочка ретраев с экспоненциальной задержкой
+
     private val handler = Handler(Looper.getMainLooper())
     private var failedAttempts = 0
     private var retryScheduled = false

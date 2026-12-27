@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 dan1eIDT */
 package com.dan1eidtj.mayas
 
 import android.os.Build
@@ -14,7 +15,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,14 +46,54 @@ class MayasApplication : MultiDexApplication(), CallManagerProvider {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+
+
+    private val connectionPrefsListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == com.dan1eidtj.data.NotificationPrefs.KEY_KEEP_ALIVE ||
+                key == com.dan1eidtj.data.NotificationPrefs.KEY_PUSH_ENABLED
+            ) {
+                MayasConnectionService.sync(this)
+            }
+        }
+
+
+    private fun setupPersistentConnection() {
+        getSharedPreferences(com.dan1eidtj.data.NotificationPrefs.PREFS_FILE, MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(connectionPrefsListener)
+        com.google.firebase.auth.FirebaseAuth.getInstance().addAuthStateListener { MayasConnectionService.sync(this) }
+        MayasConnectionService.sync(this)
+    }
+
+    private fun installAppCheck() {
+        runCatching {
+            com.google.firebase.FirebaseApp.initializeApp(this)
+            val debugFactory = if (BuildConfig.DEBUG) {
+                runCatching {
+                    Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
+                        .getMethod("getInstance").invoke(null) as com.google.firebase.appcheck.AppCheckProviderFactory
+                }.getOrNull()
+            } else {
+                null
+            }
+            com.google.firebase.appcheck.FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                debugFactory
+                    ?: com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
+            )
+        }.onFailure { android.util.Log.w("MayasApp", "App Check не инициализирован", it) }
+    }
+
     @RequiresApi(Build.VERSION_CODES.O)
     override fun onCreate() {
-        installFirestorePermissionDeniedSafetyNet()
         super.onCreate()
+        installAppCheck()
+        com.dan1eidtj.data.cache.ImageCacheManager.build(this)
+        setupPersistentConnection()
         EmojiStyleState.ensureInit(this)
         com.dan1eidtj.data.plugins.PluginManager.init(this)
         com.dan1eidtj.mayas.mesh.MeshManager.init(this)
         configureOfflineCache()
+        if (BuildConfig.DEBUG) com.dan1eidtj.mayas.net.FirestoreDiagnostics.runOnceAfterSignIn()
         com.dan1eidtj.mayas.feature.OutboxManager.start(this)
         Thread {
             try {
@@ -79,26 +119,6 @@ class MayasApplication : MultiDexApplication(), CallManagerProvider {
                 .build()
         } catch (e: Exception) {
             Log.w("MayasApplication", "Не удалось настроить офлайн-кэш Firestore", e)
-        }
-    }
-
-    private fun installFirestorePermissionDeniedSafetyNet() {
-        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            val isStaleFirestorePermissionDenied =
-                throwable is FirebaseFirestoreException &&
-                        throwable.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-
-            if (isStaleFirestorePermissionDenied) {
-                Log.e(
-                    "MayasApplication",
-                    "Проглочен PERMISSION_DENIED от уже отписанного Firestore-листенера " +
-                            "(гонка со stale ответом сервера) — процесс не убиваем",
-                    throwable
-                )
-            } else {
-                previousHandler?.uncaughtException(thread, throwable)
-            }
         }
     }
 

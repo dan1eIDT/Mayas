@@ -2,6 +2,7 @@
 package com.dan1eidtj.mayas.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,6 +89,54 @@ fun NotificationSettingsScreen(
             }
 
             Spacer(Modifier.height(24.dp))
+            SettingsSectionTitle(stringResource(R.string.notif_keep_alive_title))
+
+
+            var keepAlive by remember { mutableStateOf(NotificationPrefs.keepAliveEnabled(context)) }
+            NotificationToggleGroup {
+                NotificationToggleRow(
+                    icon = Icons.Default.Sync,
+                    title = stringResource(R.string.notif_keep_alive_title),
+                    subtitle = stringResource(R.string.notif_keep_alive_subtitle),
+                    checked = keepAlive,
+                    enabled = pushEnabled,
+                    onCheckedChange = {
+                        keepAlive = it
+                        NotificationPrefs.set(context, NotificationPrefs.KEY_KEEP_ALIVE, it)
+                    }
+                )
+                HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
+                NotificationActionRow(
+                    icon = Icons.Default.BatteryChargingFull,
+                    title = stringResource(R.string.notif_battery_title),
+                    subtitle = stringResource(R.string.notif_battery_subtitle),
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                )
+                HorizontalDivider(color = MayasTheme.TextSecondary.copy(0.1f))
+                NotificationActionRow(
+                    icon = Icons.Default.Settings,
+                    title = stringResource(R.string.notif_app_settings_title),
+                    subtitle = "",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(android.net.Uri.fromParts("package", context.packageName, null))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
             SettingsSectionTitle(stringResource(R.string.sound_and_vibration_section))
 
             NotificationToggleGroup {
@@ -170,6 +219,30 @@ private fun NotificationToggleGroup(content: @Composable ColumnScope.() -> Unit)
             .background(MayasTheme.Surface),
         content = content
     )
+}
+
+@Composable
+private fun NotificationActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = MayasTheme.TextPrimary, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = MayasTheme.TextPrimary, fontSize = 14.sp)
+            if (subtitle.isNotBlank()) Text(subtitle, color = MayasTheme.TextSecondary, fontSize = 12.sp)
+        }
+        Icon(Icons.Default.ChevronRight, null, tint = MayasTheme.TextSecondary, modifier = Modifier.size(20.dp))
+    }
 }
 
 @Composable

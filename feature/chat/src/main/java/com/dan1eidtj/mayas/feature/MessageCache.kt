@@ -86,6 +86,7 @@ object MessageCache {
         json.put("messageState", m.messageState)
         json.put("isEdited", m.isEdited)
         json.put("editedAt", m.editedAt?.time ?: 0L)
+        json.put("unprotected", m.unprotected)
         return json.toString()
     }
 
@@ -146,7 +147,8 @@ object MessageCache {
             scheduledFor = json.dateOrNull("scheduledFor"),
             messageState = json.optString("messageState", MessageState.SENT),
             isEdited = json.optBoolean("isEdited"),
-            editedAt = json.dateOrNull("editedAt")
+            editedAt = json.dateOrNull("editedAt"),
+            unprotected = json.optBoolean("unprotected")
         )
     }
 }

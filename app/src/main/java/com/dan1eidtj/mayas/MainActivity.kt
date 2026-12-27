@@ -28,6 +28,7 @@ import android.view.Gravity
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
@@ -57,8 +58,10 @@ import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.dan1eidtj.data.SharedContentManager
 import com.dan1eidtj.data.ShopBannerRepository
+import com.dan1eidtj.data.ShopBuiltInTabVisibilityRepository
 import com.dan1eidtj.data.ShopRepository
 import com.dan1eidtj.data.ShopTabRepository
+import com.dan1eidtj.data.ShopCollectionRepository
 import com.dan1eidtj.mayas.core_ui.ui.components.*
 import com.dan1eidtj.mayas.feature.auth.*
 import com.dan1eidtj.mayas.feature.ChatScreen
@@ -72,7 +75,14 @@ import com.dan1eidtj.mayas.ads.AdsManager
 import com.dan1eidtj.mayas.core_ui.Screen
 import com.dan1eidtj.mayas.mesh.MeshManager
 import com.dan1eidtj.mayas.settings.CustomizationScreen
+import com.dan1eidtj.mayas.settings.ChatSettingsScreen
+import com.dan1eidtj.mayas.settings.EffectsSettingsScreen
+import com.dan1eidtj.mayas.settings.InterfaceSettingsScreen
+import com.dan1eidtj.mayas.settings.PrivacySettingsScreen
+import com.dan1eidtj.mayas.settings.SecuritySettingsScreen
+import com.dan1eidtj.mayas.settings.SessionsSettingsScreen
 import com.dan1eidtj.mayas.settings.SettingsScreen
+import com.dan1eidtj.mayas.settings.StorageSettingsScreen
 import com.dan1eidtj.mayas.settings.ThemesScreen
 import com.dan1eidtj.mayas.settings.HomeScreenLayoutScreen
 import com.dan1eidtj.mayas.settings.SidebarLayoutScreen
@@ -262,6 +272,8 @@ class MainActivity : ComponentActivity() {
                     if (validId(chatId) && validId(messageId)) {
                         SharedContentManager.pendingChatId = chatId
                         SharedContentManager.pendingMessageId = messageId
+                        SharedContentManager.pendingCommentId =
+                            data.getQueryParameter("commentId")?.takeIf { validId(it) }
                     }
                 }
             }
@@ -363,77 +375,6 @@ fun MayasApp(
     val currentProfileIsGroup = currentBackStackEntry?.arguments?.getBoolean("isGroup") ?: false
     val isOwnProfileOpen = user != null && currentRoute == Screen.Profile.route &&
         currentProfileUid == user.uid && !currentProfileIsGroup
-    var accountPhone by remember(user?.uid) { mutableStateOf("") }
-    var isPhoneStatusLoaded by remember(user?.uid) { mutableStateOf(user == null) }
-    var phoneLookupFailed by remember(user?.uid) { mutableStateOf(false) }
-    var showPhoneReminder by remember(user?.uid) { mutableStateOf(false) }
-    val appContext = LocalContext.current
-    val phoneDeadlineReached = Calendar.getInstance().let { now ->
-        val deadline = Calendar.getInstance().apply {
-            clear()
-            set(2026, Calendar.DECEMBER, 1, 0, 0, 0)
-        }
-        now.timeInMillis >= deadline.timeInMillis
-    }
-
-    LaunchedEffect(user?.uid) {
-        if (user == null) {
-            accountPhone = ""
-            isPhoneStatusLoaded = true
-            phoneLookupFailed = false
-        } else {
-            isPhoneStatusLoaded = false
-            phoneLookupFailed = false
-            vm.getMyPhone(
-                onResult = { phone ->
-                    accountPhone = phone
-                    isPhoneStatusLoaded = true
-                },
-                onError = {
-                    phoneLookupFailed = true
-                    isPhoneStatusLoaded = true
-                }
-            )
-        }
-    }
-
-    LaunchedEffect(user?.uid, currentRoute) {
-        if (user != null && currentRoute == Screen.Chats.route) {
-            vm.getMyPhone(
-                onResult = { phone ->
-                    accountPhone = phone
-                    isPhoneStatusLoaded = true
-                    phoneLookupFailed = false
-                },
-                onError = {
-                    phoneLookupFailed = true
-                    isPhoneStatusLoaded = true
-                }
-            )
-        }
-    }
-
-    val phoneIsMissing = user != null && isPhoneStatusLoaded &&
-        !phoneLookupFailed && accountPhone.isBlank()
-
-    LaunchedEffect(user?.uid, phoneIsMissing, isOwnProfileOpen, phoneDeadlineReached, currentRoute) {
-        if (!phoneIsMissing || isOwnProfileOpen || phoneDeadlineReached || user == null) {
-            showPhoneReminder = false
-        } else {
-            val preferences = appContext.getSharedPreferences(
-                "mayas_app_preferences",
-                Context.MODE_PRIVATE
-            )
-            val key = "phone_requirement_last_prompted_${user.uid}"
-            val now = System.currentTimeMillis()
-            val lastPrompted = preferences.getLong(key, 0L)
-            if (now - lastPrompted >= 24L * 60L * 60L * 1000L) {
-                preferences.edit().putLong(key, now).apply()
-                showPhoneReminder = true
-            }
-        }
-    }
-
     var showUserSearchDialog by remember { mutableStateOf(false) }
 
     // ты че дебил?
@@ -444,18 +385,6 @@ fun MayasApp(
     var sidebarLayoutPrefs by remember {
         mutableStateOf(LayoutPreferences.loadSidebarLayoutPrefs(layoutPrefsContext))
     }
-    var seasonalEffectsEnabled by remember {
-        mutableStateOf(
-            layoutPrefsContext.getSharedPreferences("mayas_app_preferences", Context.MODE_PRIVATE)
-                .getBoolean("seasonal_effects_enabled", false)
-        )
-    }
-    val updateSeasonalEffects: (Boolean) -> Unit = { enabled ->
-        seasonalEffectsEnabled = enabled
-        layoutPrefsContext.getSharedPreferences("mayas_app_preferences", Context.MODE_PRIVATE)
-            .edit().putBoolean("seasonal_effects_enabled", enabled).apply()
-    }
-
     LaunchedEffect(user) {
         if (user == null) {
             callManager.stopListeningForIncomingCalls()
@@ -467,6 +396,8 @@ fun MayasApp(
             ShopRepository.startListening()
             ShopBannerRepository.startListening()
             ShopTabRepository.startListening()
+            ShopCollectionRepository.startListening()
+            ShopBuiltInTabVisibilityRepository.startListening()
             if (navController.currentDestination?.route == Screen.Auth.route) {
                 navController.navigate(Screen.Chats.route) {
                     popUpTo(Screen.Auth.route) { inclusive = true }
@@ -476,8 +407,24 @@ fun MayasApp(
         }
     }
 
+
+
+    val safePop: () -> Unit = {
+        val canPop = navController.previousBackStackEntry != null
+        if (canPop) {
+            navController.popBackStack()
+        } else if (navController.currentDestination?.route != Screen.Chats.route &&
+            navController.currentDestination?.route != Screen.Auth.route
+        ) {
+            navController.navigate(Screen.Chats.route) { popUpTo(0) { inclusive = true } }
+        }
+    }
+
     CallHost(callManager = callManager, currentUserId = user?.uid.orEmpty()) {
         Box(modifier = Modifier.fillMaxSize()) {
+            if (user != null) {
+                ConnectionBanner(Modifier.align(androidx.compose.ui.Alignment.TopCenter))
+            }
             NavHost(
                 navController = navController,
                 startDestination = if (user == null) Screen.Auth.route else Screen.Chats.route,
@@ -545,11 +492,18 @@ fun MayasApp(
                 composable(Screen.Auth.route) {
                     AuthScreen(
                         vm = vm,
-                        onReturnToAccount = { navController.popBackStack() }
+                        onReturnToAccount = { safePop() }
                     )
                 }
 
                 composable(Screen.Chats.route) {
+
+
+
+                    val chatsContext = LocalContext.current
+                    BackHandler(enabled = true) {
+                        (chatsContext as? android.app.Activity)?.moveTaskToBack(true)
+                    }
                     ChatListScreen(
                         vm = vm,
                         onStartChat = { chatId -> navController.navigate(Screen.Chat.create(chatId)) },
@@ -605,7 +559,7 @@ fun MayasApp(
                         myUid = myUid,
                         initialQuery = initialSearchQuery,
                         localChats = mappedChats,
-                        onBack = { navController.popBackStack() },
+                        onBack = { safePop() },
                         onOpenChat = { chatId, messageId ->
                             navController.navigate(Screen.Chat.create(chatId, messageId))
                         },
@@ -642,7 +596,7 @@ fun MayasApp(
                     ChatScreen(
                         chatId = chatId,
                         scrollToMessageId = scrollToMessageId,
-                        onBack = { navController.popBackStack() },
+                        onBack = { safePop() },
                         onOpenProfile = { uid, isGroup ->
                             navController.navigate(Screen.Profile.create(uid, isGroup)) },
                         onOpenGlobalSearch = { query ->
@@ -674,7 +628,7 @@ fun MayasApp(
                         targetId = uid,
                         isGroup = isGroup,
                         vm = vm,
-                        onBack = { navController.popBackStack() },
+                        onBack = { safePop() },
                         onNavigateToProfile = { targetUid, targetIsGroup ->
                             navController.navigate(Screen.Profile.create(targetUid, targetIsGroup))
                         },
@@ -692,19 +646,6 @@ fun MayasApp(
                         },
                         onNavigateToCustomization = {
                             navController.navigate(Screen.Customization.route)
-                        },
-                        onPhoneNumberSaved = {
-                            vm.getMyPhone(
-                                onResult = { phone ->
-                                    accountPhone = phone
-                                    isPhoneStatusLoaded = true
-                                    phoneLookupFailed = false
-                                },
-                                onError = {
-                                    phoneLookupFailed = true
-                                    isPhoneStatusLoaded = true
-                                }
-                            )
                         }
                     )
                 }
@@ -712,9 +653,7 @@ fun MayasApp(
                 composable(Screen.Settings.route) {
                     SettingsScreen(
                         vm = vm,
-                        seasonalEffectsEnabled = seasonalEffectsEnabled,
-                        onSeasonalEffectsEnabledChange = updateSeasonalEffects,
-                        onBack = { navController.popBackStack() },
+                        onBack = { safePop() },
                         onNavigateToPremium = { navController.navigate(Screen.Premium.route) },
                         onNavigateToCredits = { navController.navigate(Screen.Credits.route) },
                         onNavigateToAuth = {
@@ -738,6 +677,9 @@ fun MayasApp(
                         onNavigateToAdminShop = {
                             navController.navigate(Screen.AdminShop.route)
                         },
+                        onNavigateToTesting = {
+                            navController.navigate(Screen.Testing.route)
+                        },
                         onNavigateToShop = {
                             navController.navigate(Screen.Shop.route)
                         },
@@ -749,19 +691,66 @@ fun MayasApp(
                         },
                         onNavigateToNotificationSettings = {
                             navController.navigate(Screen.NotificationSettings.route)
-                        }
+                        },
+                        onNavigateToChatSettings = { navController.navigate(Screen.SettingsChats.route) },
+                        onNavigateToInterfaceSettings = { navController.navigate(Screen.SettingsInterface.route) },
+                        onNavigateToEffectsSettings = { navController.navigate(Screen.SettingsEffects.route) },
+                        onNavigateToPrivacySettings = { navController.navigate(Screen.SettingsPrivacy.route) },
+                        onNavigateToSessionsSettings = { navController.navigate(Screen.SettingsSessions.route) },
+                        onNavigateToSecuritySettings = { navController.navigate(Screen.SettingsSecurity.route) },
+                        onNavigateToStorageSettings = { navController.navigate(Screen.SettingsStorage.route) }
                     )
+                }
+
+                composable(Screen.SettingsChats.route) {
+                    ChatSettingsScreen(vm = vm, onBack = { safePop() })
+                }
+
+                composable(Screen.SettingsInterface.route) {
+                    InterfaceSettingsScreen(
+                        onBack = { safePop() },
+                        onNavigateToHomeScreenLayout = { navController.navigate(Screen.HomeScreenLayout.route) },
+                        onNavigateToSidebarLayout = { navController.navigate(Screen.SidebarLayout.route) }
+                    )
+                }
+
+                composable(Screen.SettingsEffects.route) {
+                    EffectsSettingsScreen(onBack = { safePop() })
+                }
+
+                composable(Screen.SettingsPrivacy.route) {
+                    PrivacySettingsScreen(
+                        vm = vm,
+                        onBack = { safePop() },
+                        onNavigateToPremium = { navController.navigate(Screen.Premium.route) }
+                    )
+                }
+
+                composable(Screen.SettingsSessions.route) {
+                    SessionsSettingsScreen(vm = vm, onBack = { safePop() })
+                }
+
+                composable(Screen.SettingsSecurity.route) {
+                    SecuritySettingsScreen(
+                        vm = vm,
+                        onBack = { safePop() },
+                        onNavigateToAuth = { navController.navigate(Screen.Auth.route) }
+                    )
+                }
+
+                composable(Screen.SettingsStorage.route) {
+                    StorageSettingsScreen(onBack = { safePop() })
                 }
 
                 composable(Screen.NotificationSettings.route) {
                     NotificationSettingsScreen(
                         vm = vm,
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
                     )
                 }
 
                 composable(Screen.AdminShop.route) {
-                    AdminShopScreen(onBack = { navController.popBackStack() })
+                    AdminShopScreen(onBack = { safePop() })
                 }
 
                 composable(Screen.Shop.route) {
@@ -769,7 +758,7 @@ fun MayasApp(
                     ShopScreen(
                         balance = vm.userData["balance"]?.toIntOrNull() ?: 0,
                         ownedItems = vm.ownedItems,
-                        onBack = { navController.popBackStack() },
+                        onBack = { safePop() },
                         onBuyItem = { id, price, itemName ->
                             vm.buyItem(
                                 id, price,
@@ -795,25 +784,31 @@ fun MayasApp(
                 composable(Screen.Customization.route) {
                     CustomizationScreen(
                         vm = vm,
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
                     )
                 }
 
                 composable(Screen.Steam.route) {
                     com.dan1eidtj.mayas.settings.SteamScreen(
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
                     )
                 }
 
                 composable(Screen.Mesh.route) {
                     com.dan1eidtj.mayas.settings.MeshScreen(
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
+                    )
+                }
+
+                composable(Screen.Testing.route) {
+                    com.dan1eidtj.mayas.settings.TestingScreen(
+                        onBack = { safePop() }
                     )
                 }
 
                 composable(Screen.Plugins.route) {
                     com.dan1eidtj.mayas.settings.PluginsScreen(
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
                     )
                 }
 
@@ -826,7 +821,7 @@ fun MayasApp(
                         onFollowSystemChange = onFollowSystemThemeChange,
                         onNavigateToEditor = { navController.navigate(Screen.ThemeEditor.create()) },
                         onEditCustomTheme = { name -> navController.navigate(Screen.ThemeEditor.create(name)) },
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
                     )
                 }
 
@@ -836,9 +831,9 @@ fun MayasApp(
                         onSave = { prefs ->
                             homeScreenLayoutPrefs = prefs
                             LayoutPreferences.saveHomeScreenLayoutPrefs(layoutPrefsContext, prefs)
-                            navController.popBackStack()
+                            safePop()
                         },
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
                     )
                 }
 
@@ -848,9 +843,9 @@ fun MayasApp(
                         onSave = { prefs ->
                             sidebarLayoutPrefs = prefs
                             LayoutPreferences.saveSidebarLayoutPrefs(layoutPrefsContext, prefs)
-                            navController.popBackStack()
+                            safePop()
                         },
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
                     )
                 }
 
@@ -877,25 +872,25 @@ fun MayasApp(
                             val name = themeName ?: String.format(defaultThemeNameTemplate, customThemes.size + 1)
                             onCustomThemesChange(customThemes.filterNot { it.first == name } + (name to scheme))
                             onColorSchemeChange(scheme)
-                            navController.popBackStack()
+                            safePop()
                         },
-                        onBack = { navController.popBackStack() }
+                        onBack = { safePop() }
                     )
                 }
 
                 composable(Screen.Credits.route) {
-                    CreditsScreen(onBack = { navController.popBackStack() })
+                    CreditsScreen(onBack = { safePop() })
                 }
 
                 composable(Screen.Notifications.route) {
                     NotificationsScreen(
-                        onBack = { navController.popBackStack() },
+                        onBack = { safePop() },
                         onOpenChat = { chatId -> navController.navigate(Screen.Chat.create(chatId)) }
                     )
                 }
 
                 composable(Screen.Premium.route) {
-                    PremiumScreen(vm = monetizationVm, onBack = { navController.popBackStack() })
+                    PremiumScreen(vm = monetizationVm, onBack = { safePop() })
                 }
 
             }
@@ -974,7 +969,6 @@ fun MayasApp(
             }
 
             SeasonalEffectsOverlay(
-                enabled = seasonalEffectsEnabled,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -1003,61 +997,12 @@ fun MayasApp(
                 )
             }
 
-            if (phoneIsMissing && phoneDeadlineReached && !isOwnProfileOpen && user != null) {
-                Surface(
-                    modifier = Modifier.fillMaxSize().zIndex(50f),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            stringResource(R.string.phone_required_title),
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            stringResource(R.string.phone_required_blocked_desc),
-                            modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp),
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Button(
-                            onClick = {
-                                navController.navigate(Screen.Profile.create(user.uid, isGroup = false)) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        ) {
-                            Text(stringResource(R.string.phone_required_add_action))
-                        }
-                    }
-                }
-            } else if (showPhoneReminder && phoneIsMissing && !isOwnProfileOpen && user != null) {
-                ComposeAlertDialog(
-                    onDismissRequest = { showPhoneReminder = false },
-                    title = { Text(stringResource(R.string.phone_required_title)) },
-                    text = { Text(stringResource(R.string.phone_required_reminder_desc)) },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                showPhoneReminder = false
-                                navController.navigate(Screen.Profile.create(user.uid, isGroup = false)) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        ) {
-                            Text(stringResource(R.string.phone_required_add_action))
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showPhoneReminder = false }) {
-                            Text(stringResource(R.string.phone_required_later_action))
-                        }
-                    }
+            if (user != null && currentRoute != null && currentRoute != Screen.Auth.route) {
+                com.dan1eidtj.mayas.PhoneGate(
+                    uid = user.uid,
+                    changePhone = vm.pendingPhoneChange,
+                    onChangeFinished = { vm.pendingPhoneChange = null },
+                    onLogout = { vm.logout() }
                 )
             }
         }

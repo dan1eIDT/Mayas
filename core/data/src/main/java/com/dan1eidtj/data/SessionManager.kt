@@ -36,6 +36,30 @@ class SessionManager(private val context: Context) {
         const val MAX_SESSIONS = 3
 
 
+        private val VR_NAME_REGEX = Regex(
+            "quest|oculus|meta\\s?(horizon|quest)|pico\\s?(4|neo|g\\d|\\d)|vive\\s?(focus|xr)|galaxy\\s?xr|vision\\s?pro|xreal|\\bvr\\b|headset",
+            RegexOption.IGNORE_CASE
+        )
+
+
+        fun isVrDevice(platform: String?, deviceName: String?): Boolean =
+            platform.equals("vr", ignoreCase = true) ||
+                (!deviceName.isNullOrBlank() && VR_NAME_REGEX.containsMatchIn(deviceName))
+
+
+        fun currentPlatform(context: Context): String {
+            val pm = context.packageManager
+            val hasVrFeature = listOf(
+                "oculus.hardware.standalone_vr",
+                "android.hardware.vr.headtracking",
+                "android.software.xr.api.openxr"
+            ).any { runCatching { pm.hasSystemFeature(it) }.getOrDefault(false) }
+            val manufacturer = Build.MANUFACTURER.lowercase()
+            val byBuild = manufacturer in setOf("oculus", "meta", "pico") ||
+                VR_NAME_REGEX.containsMatchIn("${Build.MANUFACTURER} ${Build.MODEL}")
+            return if (hasVrFeature || byBuild) "vr" else "android"
+        }
+
         fun deviceDisplayName(): String {
             val manufacturer = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
             val model = Build.MODEL

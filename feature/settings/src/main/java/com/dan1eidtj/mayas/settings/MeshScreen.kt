@@ -89,7 +89,7 @@ fun MeshScreen(onBack: () -> Unit) {
     }
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    // Вынесено из LazyColumn: remember тут вызывается в composable-контексте
+
     val visibleMessages = remember(state.messages, chatTab, targetId) {
         state.messages.filter { m ->
             if (chatTab == MeshChatTab.BROADCAST) {

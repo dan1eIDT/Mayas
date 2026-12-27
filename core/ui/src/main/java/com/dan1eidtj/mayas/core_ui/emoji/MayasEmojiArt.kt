@@ -24,18 +24,18 @@ private val Ink = Color(0xFF4A2C12)
 private val Tongue = Color(0xFFE5474B)
 private val Tear = Color(0xFF5EC7FF)
 
-private class UPath(private val s: Float) {
+private class UPath(private val s: Float, private val ox: Float, private val oy: Float) {
     val path = Path()
-    fun m(x: Float, y: Float) = path.moveTo(x * s, y * s)
-    fun l(x: Float, y: Float) = path.lineTo(x * s, y * s)
+    fun m(x: Float, y: Float) = path.moveTo(ox + x * s, oy + y * s)
+    fun l(x: Float, y: Float) = path.lineTo(ox + x * s, oy + y * s)
     fun c(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) =
-        path.cubicTo(x1 * s, y1 * s, x2 * s, y2 * s, x3 * s, y3 * s)
-    fun q(x1: Float, y1: Float, x2: Float, y2: Float) = path.quadraticTo(x1 * s, y1 * s, x2 * s, y2 * s)
+        path.cubicTo(ox + x1 * s, oy + y1 * s, ox + x2 * s, oy + y2 * s, ox + x3 * s, oy + y3 * s)
+    fun q(x1: Float, y1: Float, x2: Float, y2: Float) = path.quadraticTo(ox + x1 * s, oy + y1 * s, ox + x2 * s, oy + y2 * s)
     fun z() = path.close()
 }
 
 private inline fun DrawScope.upath(build: UPath.() -> Unit): Path =
-    UPath(size.minDimension).apply(build).path
+    UPath(size.minDimension, (size.width - size.minDimension) / 2f, (size.height - size.minDimension) / 2f).apply(build).path
 
 private enum class Eyes { DOT, ARC_UP, ARC_DOWN, LINE, SQUINT, HEART, STAR, WIDE, SHADES, WINK, ROLL, HALF, PLEAD, NONE }
 private enum class Mouth { GRIN, GRIN_BIG, GRIN_TEETH, SMILE, SMILE_SMALL, FROWN, FROWN_SMALL, OPEN_O, OPEN_SMALL, FLAT, FLAT_SLANT, SMIRK, KISS, TEETH, NONE }
@@ -55,7 +55,10 @@ private data class FaceSpec(
     val flip: Boolean = false
 )
 
-private fun DrawScope.p(x: Float, y: Float): Offset = Offset(x * size.minDimension, y * size.minDimension)
+private fun DrawScope.p(x: Float, y: Float): Offset {
+    val s = size.minDimension
+    return Offset((size.width - s) / 2f + x * s, (size.height - s) / 2f + y * s)
+}
 
 private fun DrawScope.sz(w: Float, h: Float): Size = Size(w * size.minDimension, h * size.minDimension)
 
@@ -68,15 +71,15 @@ private fun DrawScope.drawTear(cx: Float, cy: Float, r: Float) {
         c(cx - r, cy - r * 0.8f, cx - r * 0.4f, cy - r * 1.4f, cx, cy - r * 2.4f)
         z()
     }
-    drawPath(path, Brush.verticalGradient(listOf(Color(0xFFB3E5FC), Tear, Color(0xFF2196F3)), startY = (cy - r * 2.4f) * s, endY = (cy + r) * s))
+    drawPath(path, Brush.verticalGradient(listOf(Color(0xFFB3E5FC), Tear, Color(0xFF2196F3)), startY = y(cy - r * 2.4f), endY = y(cy + r)))
 }
 
 private fun DrawScope.drawHeartShape(cx: Float, cy: Float, w: Float, top: Color, bottom: Color) {
     val s = size.minDimension
     val h = w
     val path = Path().apply {
-        val x0 = (cx - w / 2f) * s
-        val y0 = (cy - h / 2f) * s
+        val x0 = (size.width - s) / 2f + (cx - w / 2f) * s
+        val y0 = (size.height - s) / 2f + (cy - h / 2f) * s
         val ww = w * s
         val hh = h * s
         moveTo(x0 + ww * 0.5f, y0 + hh * 0.95f)
@@ -89,7 +92,7 @@ private fun DrawScope.drawHeartShape(cx: Float, cy: Float, w: Float, top: Color,
     drawPath(path, Brush.verticalGradient(listOf(top, bottom), startY = y(cy - h / 2f), endY = y(cy + h / 2f)))
 }
 
-private fun DrawScope.y(v: Float): Float = v * size.minDimension
+private fun DrawScope.y(v: Float): Float = (size.height - size.minDimension) / 2f + v * size.minDimension
 
 private fun DrawScope.drawStarShape(cx: Float, cy: Float, outer: Float, inner: Float, fill: Brush) {
     val s = size.minDimension
@@ -97,8 +100,8 @@ private fun DrawScope.drawStarShape(cx: Float, cy: Float, outer: Float, inner: F
     for (i in 0 until 10) {
         val radius = if (i % 2 == 0) outer else inner
         val angle = -PI / 2 + i * PI / 5
-        val px = (cx + radius * cos(angle).toFloat()) * s
-        val py = (cy + radius * sin(angle).toFloat()) * s
+        val px = (size.width - s) / 2f + (cx + radius * cos(angle).toFloat()) * s
+        val py = (size.height - s) / 2f + (cy + radius * sin(angle).toFloat()) * s
         if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
     }
     path.close()
@@ -127,13 +130,14 @@ private fun DrawScope.drawFace(spec: FaceSpec) {
         Base.PURPLE -> Triple(Color(0xFFD9A8FF), Color(0xFF9C4DDB), Color(0xFF5E2A9C))
     }
 
-    withTransform({ if (spec.flip) rotate(180f, center) }) {
+    val faceCenter = p(0.5f, 0.5f)
+    withTransform({ if (spec.flip) rotate(180f, faceCenter) }) {
         drawCircle(
             brush = Brush.radialGradient(listOf(c1, c2, c3), center = p(0.38f, 0.30f), radius = s * 0.78f),
             radius = s * 0.5f,
-            center = center
+            center = p(0.5f, 0.5f)
         )
-        drawCircle(color = Color(0x22000000), radius = s * 0.495f, center = center, style = Stroke(width = s * 0.012f))
+        drawCircle(color = Color(0x22000000), radius = s * 0.495f, center = p(0.5f, 0.5f), style = Stroke(width = s * 0.012f))
         drawOval(
             brush = Brush.verticalGradient(
                 listOf(Color(0x66FFFFFF), Color(0x00FFFFFF)),
@@ -388,6 +392,7 @@ private fun DrawScope.thumb() {
 private val thumbUp: EmojiPainter = { thumb() }
 
 private val thumbDown: EmojiPainter = {
+    val center = p(0.5f, 0.5f)
     withTransform({ scale(1f, -1f, center) }) { thumb() }
 }
 
@@ -421,7 +426,7 @@ private val snowflake: EmojiPainter = {
             drawLine(color, p(bx, by), p(bx + cos(a2).toFloat() * 0.13f, by + sin(a2).toFloat() * 0.13f), strokeWidth = 0.04f * s, cap = StrokeCap.Round)
         }
     }
-    drawCircle(Color(0xFFB3E5FC), radius = 0.06f * s, center = center)
+    drawCircle(Color(0xFFB3E5FC), radius = 0.06f * s, center = p(0.5f, 0.5f))
 }
 
 private val party: EmojiPainter = {
@@ -450,7 +455,7 @@ private val burst: EmojiPainter = {
         if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
     }
     path.close()
-    drawPath(path, Brush.radialGradient(listOf(Color(0xFFFFF176), Color(0xFFFFA726), Color(0xFFE64A19)), center = center, radius = s * 0.5f))
+    drawPath(path, Brush.radialGradient(listOf(Color(0xFFFFF176), Color(0xFFFFA726), Color(0xFFE64A19)), center = p(0.5f, 0.5f), radius = s * 0.5f))
 }
 
 private val bolt: EmojiPainter = {
@@ -473,7 +478,7 @@ private val sun: EmojiPainter = {
             cap = StrokeCap.Round
         )
     }
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF59D), Color(0xFFFFCA28), Color(0xFFFF9800)), center = p(0.42f, 0.42f), radius = s * 0.4f), radius = s * 0.28f, center = center)
+    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF59D), Color(0xFFFFCA28), Color(0xFFFF9800)), center = p(0.42f, 0.42f), radius = s * 0.4f), radius = s * 0.28f, center = p(0.5f, 0.5f))
 }
 
 
@@ -567,8 +572,16 @@ private val balloon: EmojiPainter = {
 
 private val crescent: EmojiPainter = {
     val s = size.minDimension
-    val outer = Path().apply { addOval(androidx.compose.ui.geometry.Rect(0.08f * s, 0.08f * s, 0.92f * s, 0.92f * s)) }
-    val inner = Path().apply { addOval(androidx.compose.ui.geometry.Rect(0.34f * s, 0.0f * s, 1.06f * s, 0.78f * s)) }
+    val outerTopLeft = p(0.08f, 0.08f)
+    val outerBottomRight = p(0.92f, 0.92f)
+    val innerTopLeft = p(0.34f, 0f)
+    val innerBottomRight = p(1.06f, 0.78f)
+    val outer = Path().apply {
+        addOval(androidx.compose.ui.geometry.Rect(outerTopLeft, outerBottomRight))
+    }
+    val inner = Path().apply {
+        addOval(androidx.compose.ui.geometry.Rect(innerTopLeft, innerBottomRight))
+    }
     val moon = Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, outer, inner)
     drawPath(moon, Brush.linearGradient(listOf(Color(0xFFFFF59D), Color(0xFFFFCA28), Color(0xFFF9A825)), start = p(0.1f, 0.1f), end = p(0.6f, 0.9f)))
 }
@@ -689,7 +702,9 @@ object MayasEmojiArt {
 
     private val orderedKeys: List<String> = registry.keys.sortedByDescending { it.length }
 
-    fun normalize(emoji: String): String = emoji.replace("\uFE0F", "")
+    fun normalize(emoji: String): String = emoji
+        .replace(Regex("[\\uFE0E\\uFE0F]"), "")
+        .replace(Regex("[\\uD83C][\\uDFFB-\\uDFFF]"), "")
 
     fun has(emoji: String): Boolean = registry.containsKey(normalize(emoji))
 

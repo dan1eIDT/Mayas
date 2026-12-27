@@ -51,6 +51,9 @@ enum class AuthStep { WELCOME, LOGIN, REGISTER_EMAIL, PROFILE }
 
 enum class UsernameStatus { IDLE, INVALID, CHECKING, FREE, TAKEN }
 
+
+private const val SESSION_APP_NAME = "Mayas"
+
 class AuthVM(application: Application) : AndroidViewModel(application) {
 
     private val auth = FirebaseAuth.getInstance()
@@ -68,10 +71,18 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
         val deviceName: String,
         val platform: String,
         val lastActiveAt: com.google.firebase.Timestamp?,
-        val isCurrent: Boolean
+        val isCurrent: Boolean,
+        val appName: String = "",
+        val appVersion: String = "",
+        val city: String = "",
+        val country: String = ""
     )
 
     var remoteSessions by mutableStateOf<List<RemoteSession>>(emptyList())
+        private set
+    var remoteSessionsError by mutableStateOf<String?>(null)
+        private set
+    var remoteSessionsLoading by mutableStateOf(false)
         private set
 
     var isAddingAccount by mutableStateOf(false)
@@ -316,8 +327,21 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
         }
     }
     private fun bindSessionTracking(uid: String) {
+        selfSessionListener?.remove()
+        selfSessionListener = null
+        remoteSessionsListener?.remove()
+        remoteSessionsListener = null
+        remoteSessionsLoading = true
+        remoteSessionsError = null
         viewModelScope.launch {
-            val deviceId = sessionManager.getOrCreateDeviceId()
+            val deviceId = try {
+                sessionManager.getOrCreateDeviceId()
+            } catch (error: Exception) {
+                remoteSessionsLoading = false
+                remoteSessionsError = error.localizedMessage ?: "Не удалось определить устройство"
+                Log.e("AuthVM", "Не удалось подготовить список сессий", error)
+                return@launch
+            }
             myDeviceId = deviceId
             val ref = db.collection("users").document(uid)
                 .collection("sessions").document(deviceId)
@@ -326,14 +350,21 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
                 val write = if (snap.exists()) {
                     ref.update(
                         mapOf(
-                            "lastActiveAt" to FieldValue.serverTimestamp()
+                            "lastActiveAt" to FieldValue.serverTimestamp(),
+
+                            "platform" to SessionManager.currentPlatform(getApplication()),
+                            "deviceName" to SessionManager.deviceDisplayName(),
+                            "appName" to SESSION_APP_NAME,
+                            "appVersion" to appVersionName()
                         )
                     )
                 } else {
                     ref.set(
                         mapOf(
                             "deviceName" to SessionManager.deviceDisplayName(),
-                            "platform" to "android",
+                            "platform" to SessionManager.currentPlatform(getApplication()),
+                            "appName" to SESSION_APP_NAME,
+                            "appVersion" to appVersionName(),
                             "createdAt" to FieldValue.serverTimestamp(),
                             "lastActiveAt" to FieldValue.serverTimestamp()
                         )
@@ -343,9 +374,33 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
                     .addOnSuccessListener {
                         startSelfSessionListener(uid, deviceId)
                         startRemoteSessionsListener(uid, deviceId)
+                        updateSessionGeo(deviceId)
                     }
-                    .addOnFailureListener { e -> Log.e("AuthVM", "Ошибка записи сессии устройства", e) }
-            }.addOnFailureListener { e -> Log.e("AuthVM", "Ошибка чтения сессии устройства", e) }
+                    .addOnFailureListener { e ->
+                        remoteSessionsLoading = false
+                        remoteSessionsError = e.localizedMessage ?: "Не удалось зарегистрировать устройство"
+                        Log.e("AuthVM", "Ошибка записи сессии устройства", e)
+                    }
+            }.addOnFailureListener { e ->
+                remoteSessionsLoading = false
+                remoteSessionsError = e.localizedMessage ?: "Не удалось загрузить сессию устройства"
+                Log.e("AuthVM", "Ошибка чтения сессии устройства", e)
+            }
+        }
+    }
+
+    private fun appVersionName(): String = runCatching {
+        val ctx = getApplication<Application>()
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
+    }.getOrNull().orEmpty().ifBlank { "?" }
+
+
+    private fun updateSessionGeo(deviceId: String) {
+        viewModelScope.launch {
+            runCatching {
+                val idToken = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+                if (idToken != null) BackendApi.registerSessionGeo(idToken, deviceId)
+            }
         }
     }
 
@@ -371,16 +426,24 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
             .collection("sessions")
             .addSnapshotListener { snap, error ->
                 if (error != null) {
+                    remoteSessionsLoading = false
+                    remoteSessionsError = error.localizedMessage ?: "Не удалось загрузить список сессий"
                     Log.e("AuthVM", "Ошибка списка активных сессий", error)
                     return@addSnapshotListener
                 }
+                remoteSessionsLoading = false
+                remoteSessionsError = null
                 remoteSessions = snap?.documents.orEmpty().map { doc ->
                     RemoteSession(
                         id = doc.id,
                         deviceName = doc.getString("deviceName") ?: "Неизвестное устройство",
                         platform = doc.getString("platform") ?: "unknown",
                         lastActiveAt = doc.getTimestamp("lastActiveAt"),
-                        isCurrent = doc.id == myDeviceId
+                        isCurrent = doc.id == myDeviceId,
+                        appName = doc.getString("appName").orEmpty(),
+                        appVersion = doc.getString("appVersion").orEmpty(),
+                        city = doc.getString("city").orEmpty(),
+                        country = doc.getString("country").orEmpty()
                     )
                 }.sortedByDescending { it.lastActiveAt?.toDate()?.time ?: 0L }
             }
@@ -392,8 +455,14 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
         remoteSessionsListener?.remove()
         remoteSessionsListener = null
         remoteSessions = emptyList()
+        remoteSessionsError = null
+        remoteSessionsLoading = false
     }
 
+    fun refreshRemoteSessions() {
+        val uid = auth.currentUser?.uid ?: return
+        bindSessionTracking(uid)
+    }
 
     fun endSession(sessionId: String) {
         val uid = auth.currentUser?.uid ?: return
@@ -1489,53 +1558,29 @@ class AuthVM(application: Application) : AndroidViewModel(application) {
     }
 
 
+    var pendingPhoneChange: String? by mutableStateOf(null)
+
     fun updatePhoneNumber(rawPhone: String, onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) {
         val uid = auth.currentUser?.uid ?: return
         val trimmed = rawPhone.trim()
-        val privateContactRef = db.collection("users").document(uid).collection("private").document("contact")
+        val context = getApplication<Application>()
 
-        privateContactRef.get().addOnSuccessListener { existingDoc ->
-            val oldPhone = existingDoc.getString("phone")
-
-            if (trimmed.isEmpty()) {
-                val batch = db.batch()
-                batch.delete(privateContactRef)
-                if (oldPhone != null) batch.delete(db.collection("phoneIndex").document(oldPhone))
-                batch.commit()
-                    .addOnSuccessListener { onSuccess() }
-                    .addOnFailureListener { e -> onError(e.localizedMessage ?: "Ошибка сохранения номера") }
-                return@addOnSuccessListener
-            }
-
-            val normalized = PhoneUtils.normalize(trimmed)
-            if (normalized == null) {
-                onError("Похоже, номер введён некорректно")
-                return@addOnSuccessListener
-            }
-
-            if (normalized == oldPhone) {
-
-                onSuccess()
-                return@addOnSuccessListener
-            }
-
-            val newIndexRef = db.collection("phoneIndex").document(normalized)
-            newIndexRef.get().addOnSuccessListener { newIndexDoc ->
-                val claimedByUid = newIndexDoc.getString("uid")
-                if (claimedByUid != null && claimedByUid != uid) {
-                    onError("Этот номер уже привязан к другому аккаунту")
+        db.collection("users").document(uid).collection("private").document("contact").get()
+            .addOnSuccessListener { existingDoc ->
+                val oldPhone = existingDoc.getString("phone")
+                if (trimmed.isEmpty()) {
+                    if (oldPhone == null) onSuccess()
+                    else onError(context.getString(com.dan1eidtj.auth.R.string.phone_setup_cannot_remove))
                     return@addOnSuccessListener
                 }
-
-                val batch = db.batch()
-                if (oldPhone != null) batch.delete(db.collection("phoneIndex").document(oldPhone))
-                batch.set(newIndexRef, mapOf("uid" to uid))
-                batch.set(privateContactRef, mapOf("phone" to normalized))
-                batch.commit()
-                    .addOnSuccessListener { onSuccess() }
-                    .addOnFailureListener { e -> onError(e.localizedMessage ?: "Ошибка сохранения номера") }
-            }.addOnFailureListener { e -> onError(e.localizedMessage ?: "Ошибка проверки номера") }
-        }.addOnFailureListener { e -> onError(e.localizedMessage ?: "Ошибка чтения текущего номера") }
+                val normalized = PhoneUtils.normalize(trimmed)
+                if (normalized == null) {
+                    onError(context.getString(com.dan1eidtj.auth.R.string.phone_setup_invalid_number))
+                    return@addOnSuccessListener
+                }
+                if (normalized == oldPhone) onSuccess() else pendingPhoneChange = normalized
+            }
+            .addOnFailureListener { e -> onError(e.localizedMessage.orEmpty()) }
     }
 
     fun setTyping(chatId: String, isTyping: Boolean) {

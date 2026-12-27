@@ -6,24 +6,17 @@ import androidx.compose.ui.res.stringResource
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,10 +24,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -63,8 +54,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -80,29 +69,19 @@ import com.dan1eidtj.data.ItemRarity
 import com.dan1eidtj.data.ItemType
 import com.dan1eidtj.data.ShopConstants
 import com.dan1eidtj.data.gradientFor
-import com.dan1eidtj.data.ShopItem
-import com.dan1eidtj.data.ShopRepository
 import com.dan1eidtj.data.BackendApi
 import com.dan1eidtj.data.AdRewardResult
 import com.dan1eidtj.data.claimAdRewardViaBackend
 import com.dan1eidtj.data.NotMayasPlan
 import com.dan1eidtj.data.NotMayasStatus
-import com.dan1eidtj.data.ShopBanner
-import com.dan1eidtj.data.ShopBannerRepository
+import com.dan1eidtj.data.ShopBuiltInTabIds
 import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
 import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
 import com.dan1eidtj.mayas.core.ui.theme.NicknameStyles
 import com.dan1eidtj.mayas.core.ui.theme.nickStyle
-import com.dan1eidtj.mayas.core_ui.ui.components.ChatBubble
 import com.dan1eidtj.mayas.core_ui.ui.components.MayasAvatar
-import com.dan1eidtj.mayas.core_ui.ui.components.VerificationBadge
-import com.dan1eidtj.mayas.core_ui.ui.components.AdminLevelBadge
-import com.dan1eidtj.mayas.core_ui.ui.components.VerificationInfoDialog
 import com.dan1eidtj.mayas.core_ui.ui.components.ProfileIcon
-import com.dan1eidtj.mayas.feature.formatCompactCount
 import kotlinx.coroutines.delay
-import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -886,283 +865,46 @@ fun EarnAndShopSection(
 
 
 
-@Composable
-private fun rarityLabel(rarity: ItemRarity): String = when (rarity) {
-    ItemRarity.COMMON -> stringResource(R.string.rarity_common)
-    ItemRarity.RARE -> stringResource(R.string.rarity_rare)
-    ItemRarity.EPIC -> stringResource(R.string.rarity_epic)
-    ItemRarity.LEGENDARY -> stringResource(R.string.rarity_legendary)
-}
 
 @Composable
-private fun rarityColor(rarity: ItemRarity): Color = when (rarity) {
+internal fun rarityColor(rarity: ItemRarity): Color = when (rarity) {
     ItemRarity.COMMON -> MayasTheme.TextSecondary
     ItemRarity.RARE -> MayasTheme.GlowBlue
     ItemRarity.EPIC -> MayasTheme.GlowPurple
     ItemRarity.LEGENDARY -> MayasTheme.GlowGold
 }
 
-@Composable
-private fun NewBadge(modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(5.dp),
-        color = MayasTheme.Accent,
-        modifier = modifier
-    ) {
-        Text(
-            stringResource(R.string.shop_new_badge),
-            color = MayasTheme.OnAccent,
-            fontSize = 8.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.05.em,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-        )
-    }
-}
-
-@Composable
-private fun RarityTag(rarity: ItemRarity, modifier: Modifier = Modifier) {
-    if (rarity == ItemRarity.COMMON) return
-    val color = rarityColor(rarity)
-    Surface(
-        shape = RoundedCornerShape(5.dp),
-        color = color.copy(alpha = 0.14f),
-        modifier = modifier
-    ) {
-        Text(
-            rarityLabel(rarity),
-            color = color,
-            fontSize = 8.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.05.em,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-        )
-    }
-}
 
 
-@Composable
-private fun ShopItemBadgeRow(item: ShopItem, modifier: Modifier = Modifier) {
-    val rarity = ShopConstants.rarityOf(item)
-    if (!item.isNew && rarity == ItemRarity.COMMON) return
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (item.isNew) NewBadge()
-        RarityTag(rarity)
-    }
-}
 
 
-private enum class ShopCategory(val labelRes: Int, val itemType: ItemType?, val icon: ImageVector?) {
-    DAILY(R.string.promo_label, null, Icons.Default.LocalFireDepartment),
-    ALL(R.string.all_label, null, Icons.Default.Apps),
-    BUBBLE(R.string.styles_label, ItemType.BUBBLE, Icons.AutoMirrored.Filled.Chat),
-    EMOJI(R.string.statuses_label, ItemType.EMOJI_STATUS, Icons.Default.EmojiEmotions),
-    FONT(R.string.fonts_label, ItemType.FONT, Icons.Default.TextFields),
-    EFFECT(R.string.effects_label, ItemType.EFFECT, Icons.Default.AutoAwesome),
-    OTHER(R.string.shop_other_category, null, Icons.Default.Star)
-}
 
-@Composable
-private fun ShopCategoryTabs(
-    selected: ShopCategory,
-    onSelect: (ShopCategory) -> Unit
+internal enum class ShopCategory(
+    val labelRes: Int,
+    val itemType: ItemType?,
+    val icon: ImageVector?,
+    val visibilityId: String?
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ShopCategory.values().forEach { category ->
-            val isSelected = category == selected
-            val isFire = category == ShopCategory.DAILY
-            val activeColor = if (isFire) MayasTheme.GlowGold else MayasTheme.Accent
-            val containerColor by animateColorAsState(
-                targetValue = if (isSelected) activeColor else MayasTheme.Surface,
-                animationSpec = tween(200),
-                label = "shop_tab_container"
-            )
-            val contentColor = when {
-                !isSelected -> MayasTheme.TextSecondary
-                else -> contrastingContentColor(activeColor)
-            }
-            Surface(
-                onClick = { onSelect(category) },
-                shape = RoundedCornerShape(20.dp),
-                color = containerColor,
-                border = BorderStroke(0.5.dp, if (isSelected) activeColor else MayasTheme.Outline)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    category.icon?.let {
-                        Icon(
-                            it,
-                            null,
-                            tint = contentColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    Text(
-                        stringResource(category.labelRes),
-                        color = contentColor,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-    }
+    DAILY(R.string.promo_label, null, Icons.Default.LocalFireDepartment, ShopBuiltInTabIds.DAILY),
+    ALL(R.string.all_label, null, Icons.Default.Apps, ShopBuiltInTabIds.ALL),
+    BUBBLE(R.string.styles_label, ItemType.BUBBLE, Icons.AutoMirrored.Filled.Chat, ShopBuiltInTabIds.BUBBLE),
+    EMOJI(R.string.statuses_label, ItemType.EMOJI_STATUS, Icons.Default.EmojiEmotions, ShopBuiltInTabIds.EMOJI),
+    FONT(R.string.fonts_label, ItemType.FONT, Icons.Default.TextFields, ShopBuiltInTabIds.FONT),
+    EFFECT(R.string.effects_label, ItemType.EFFECT, Icons.Default.AutoAwesome, ShopBuiltInTabIds.EFFECT),
+    OTHER(R.string.shop_other_category, null, Icons.Default.Star, ShopBuiltInTabIds.OTHER),
+    EMPTY(R.string.shop_no_visible_categories, null, null, null)
 }
 
 
-@Composable
-private fun ShopPreviewActions(
-    isEquipped: Boolean,
-    isOwned: Boolean,
-    isLocked: Boolean,
-    price: Int,
-    onApply: () -> Unit,
-    onBuy: () -> Unit
-) {
-    when {
-        isEquipped -> Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MayasTheme.Accent.copy(alpha = 0.12f)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Default.Check, null, tint = MayasTheme.Accent, modifier = Modifier.size(14.dp))
-                Text(stringResource(R.string.in_use_label), color = MayasTheme.Accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
 
-        isOwned -> Button(
-            onClick = onApply,
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.Accent, contentColor = MayasTheme.OnAccent),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Text(stringResource(R.string.apply), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-        }
 
-        isLocked -> Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MayasTheme.TextSecondary.copy(alpha = 0.12f)
-        ) {
-            Text(
-                stringResource(R.string.soon_locked),
-                color = MayasTheme.TextSecondary,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-        }
 
-        else -> Button(
-            onClick = onBuy,
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MayasTheme.GlowGold),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("🪙", fontSize = 12.sp)
-                Text("$price", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-            }
-        }
-    }
-}
 
 
 private fun bubbleTailShape(): RoundedCornerShape = RoundedCornerShape(
     topStart = 9.dp, topEnd = 9.dp, bottomStart = 9.dp, bottomEnd = 3.dp
 )
 
-@RequiresApi(Build.VERSION_CODES.O)
-@Composable
-private fun DailyDealsSection(
-    dailyDeals: List<DailyDeal>,
-    isLoading: Boolean,
-    msUntilReset: Long,
-    ownedItems: List<String>,
-    equippedIds: Set<String>,
-    onBuyItem: (String, Int, String) -> Unit,
-    onSelectItem: (String, ItemType) -> Unit
-) {
-    if (dailyDeals.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 40.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(color = MayasTheme.GlowGold, modifier = Modifier.size(28.dp))
-            } else {
-                Text(
-                    stringResource(R.string.daily_deal_over),
-                    color = MayasTheme.TextSecondary,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 18.sp
-                )
-            }
-        }
-        return
-    }
-
-    val totalMinutes = (msUntilReset / 60_000L).toInt().coerceAtLeast(0)
-    val hLeft = totalMinutes / 60
-    val mLeft = totalMinutes % 60
-    val dayMs = 24 * 60 * 60 * 1000L
-    val resetProgress = (1f - (msUntilReset.coerceIn(0, dayMs).toFloat() / dayMs))
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            stringResource(R.string.daily_shop_header),
-            color = MayasTheme.GlowGold,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.08.em,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            stringResource(R.string.deal_refreshes_in, hLeft, mLeft),
-            color = MayasTheme.TextSecondary,
-            fontSize = 10.sp
-        )
-    }
-    Spacer(Modifier.height(8.dp))
-    LinearProgressIndicator(
-        progress = { resetProgress },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(3.dp)
-            .clip(RoundedCornerShape(2.dp)),
-        color = MayasTheme.GlowGold,
-        trackColor = MayasTheme.GlowGold.copy(alpha = 0.15f),
-    )
-    Spacer(Modifier.height(14.dp))
-
-    ShopGrid(items = dailyDeals, columns = 3, spacing = 10.dp) { deal ->
-        DailyDealTile(
-            deal = deal,
-            isOwned = ownedItems.contains(deal.item.id),
-            isEquipped = equippedIds.contains(deal.item.id),
-            onBuyItem = onBuyItem,
-            onSelectItem = onSelectItem
-        )
-    }
-}
 
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -1267,605 +1009,15 @@ private fun DailyDealTile(
     }
 }
 
-@Composable
-private fun <T> ShopGrid(
-    items: List<T>,
-    columns: Int,
-    spacing: Dp,
-    content: @Composable (T) -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing)
-    ) {
-        items.chunked(columns).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing)
-            ) {
-                rowItems.forEach { item ->
-                    Box(modifier = Modifier.weight(1f)) { content(item) }
-                }
-                repeat(columns - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
+
+
+
+internal fun formatCoins(value: Int): String = java.text.NumberFormat.getIntegerInstance().format(value)
+
+
 
 @Composable
-private fun shopItemBorderColor(rarity: ItemRarity, isPreviewing: Boolean): Color {
-    if (isPreviewing) return MayasTheme.Accent
-    return when (rarity) {
-        ItemRarity.COMMON -> MayasTheme.Outline
-        ItemRarity.LEGENDARY -> {
-            val transition = rememberInfiniteTransition(label = "legendary_border")
-            val alpha by transition.animateFloat(
-                initialValue = 0.35f,
-                targetValue = 0.9f,
-                animationSpec = infiniteRepeatable(tween(1400), repeatMode = RepeatMode.Reverse),
-                label = "legendary_border_alpha"
-            )
-            rarityColor(rarity).copy(alpha = alpha)
-        }
-        else -> rarityColor(rarity).copy(alpha = 0.35f)
-    }
-}
-
-private data class PendingPurchase(val id: String, val price: Int, val name: String)
-
-private fun formatCoins(value: Int): String = java.text.NumberFormat.getIntegerInstance().format(value)
-
-@RequiresApi(Build.VERSION_CODES.O)
-@Composable
-private fun EmojiSection(
-    emojis: List<ShopItem>,
-    ownedItems: List<String>,
-    currentEmoji: String,
-    onBuyItem: (String, Int, String) -> Unit,
-    onSelectItem: (String, ItemType) -> Unit
-) {
-    var previewId by remember(currentEmoji) { mutableStateOf(currentEmoji) }
-    val previewItem = emojis.find { it.id == previewId }
-    val previewRarity = previewItem?.let { ShopConstants.rarityOf(it) } ?: ItemRarity.COMMON
-
-    Text(
-        stringResource(R.string.status_preview_section),
-        color = MayasTheme.TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.08.em
-    )
-    Spacer(Modifier.height(10.dp))
-
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MayasTheme.Surface,
-        border = BorderStroke(
-            0.5.dp,
-            if (previewRarity != ItemRarity.COMMON) rarityColor(previewRarity).copy(alpha = 0.5f) else MayasTheme.Outline
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MayasTheme.Accent.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Person, null, tint = MayasTheme.Accent, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(stringResource(R.string.your_profile), color = MayasTheme.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                if (previewId.isNotEmpty()) EmojiStatusView(previewId, size = 17.sp)
-            }
-            if (previewItem != null) {
-                ShopPreviewActions(
-                    isEquipped = currentEmoji == previewId,
-                    isOwned = ownedItems.contains(previewId),
-                    isLocked = !previewItem.isAvailableNow(),
-                    price = previewItem.price,
-                    onApply = { onSelectItem(previewId, ItemType.EMOJI_STATUS) },
-                    onBuy = { if (previewItem.isAvailableNow()) onBuyItem(previewId, previewItem.price, previewItem.name) }
-                )
-            } else if (previewId.isEmpty()) {
-                Text(stringResource(R.string.no_status_label), color = MayasTheme.TextSecondary, fontSize = 12.sp)
-            }
-        }
-    }
-
-    Spacer(Modifier.height(18.dp))
-    Text(
-        stringResource(R.string.all_statuses_section),
-        color = MayasTheme.TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.08.em
-    )
-    Spacer(Modifier.height(10.dp))
-    ShopGrid(items = emojis, columns = 4, spacing = 8.dp) { item ->
-        val emoji = item.id
-        val isOwned = ownedItems.contains(emoji)
-        val isEquipped = currentEmoji == emoji
-        val isPreviewing = previewId == emoji
-        val rarity = ShopConstants.rarityOf(item)
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isPreviewing) MayasTheme.Accent.copy(alpha = 0.08f) else MayasTheme.Surface,
-            border = BorderStroke(if (isPreviewing) 1.5.dp else 0.5.dp, shopItemBorderColor(rarity, isPreviewing)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clickable { previewId = emoji }
-        ) {
-            Box {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    EmojiStatusView(emoji, size = 24.sp)
-                    Spacer(Modifier.height(3.dp))
-                    when {
-                        isEquipped -> Icon(Icons.Default.Check, null, tint = MayasTheme.Accent, modifier = Modifier.size(12.dp))
-                        isOwned -> Text(stringResource(R.string.has_it_label), fontSize = 9.5.sp, color = MayasTheme.TextSecondary)
-                        !item.isAvailableNow() -> Text(stringResource(R.string.soon_locked), fontSize = 9.sp, color = MayasTheme.TextSecondary)
-                        else -> Text("${item.price} 🪙", fontSize = 9.5.sp, color = MayasTheme.TextSecondary)
-                    }
-                }
-                if (item.isNew) {
-                    NewBadge(modifier = Modifier.align(Alignment.TopEnd).padding(3.dp))
-                }
-            }
-        }
-    }
-}
-
-@RequiresApi(Build.VERSION_CODES.O)
-@Composable
-private fun BubbleStylesSection(
-    styles: List<ShopItem>,
-    ownedItems: List<String>,
-    messageStyle: String,
-    onBuyItem: (String, Int, String) -> Unit,
-    onSelectItem: (String, ItemType) -> Unit
-) {
-    var previewId by remember(messageStyle) { mutableStateOf(messageStyle) }
-    val previewItem = styles.find { it.id == previewId }
-
-    Text(
-        stringResource(R.string.style_preview_section),
-        color = MayasTheme.TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.08.em
-    )
-    Spacer(Modifier.height(10.dp))
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MayasTheme.Surface)
-            .padding(12.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            ChatBubble(
-                text = stringResource(R.string.message_preview_hint),
-                isMe = true,
-                isRead = true,
-                time = "12:00",
-                onLongClick = {},
-                messageStyle = previewId.ifEmpty { null }
-            )
-        }
-        if (previewItem != null) {
-            Spacer(Modifier.height(10.dp))
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                ShopPreviewActions(
-                    isEquipped = messageStyle == previewId,
-                    isOwned = ownedItems.contains(previewId),
-                    isLocked = !previewItem.isAvailableNow(),
-                    price = previewItem.price,
-                    onApply = { onSelectItem(previewId, ItemType.BUBBLE) },
-                    onBuy = { if (previewItem.isAvailableNow()) onBuyItem(previewId, previewItem.price, previewItem.name) }
-                )
-            }
-        }
-    }
-
-    Spacer(Modifier.height(20.dp))
-
-    Text(
-        stringResource(R.string.all_styles_hint_section),
-        color = MayasTheme.TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.04.em
-    )
-    Spacer(Modifier.height(10.dp))
-
-    styles.forEach { item ->
-        val id = item.id
-        val isOwned = ownedItems.contains(id)
-        val isEquipped = messageStyle == id
-        val isPreviewing = previewId == id
-        val rarity = ShopConstants.rarityOf(item)
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isPreviewing) MayasTheme.Accent.copy(alpha = 0.08f) else MayasTheme.Surface,
-            border = BorderStroke(if (isPreviewing) 1.5.dp else 0.5.dp, shopItemBorderColor(rarity, isPreviewing)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp)
-                .clickable { previewId = id }
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-
-                Box(
-                    modifier = Modifier
-                        .size(width = 34.dp, height = 22.dp)
-                        .clip(bubbleTailShape())
-                        .background(Brush.linearGradient(ShopConstants.gradientFor(item))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isEquipped) {
-                        Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(12.dp))
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(item.name, color = MayasTheme.TextPrimary, fontSize = 14.sp)
-                    ShopItemBadgeRow(item, modifier = Modifier.padding(top = 3.dp))
-                }
-                when {
-                    isEquipped -> Text(stringResource(R.string.in_use_label), color = MayasTheme.Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    isOwned -> Text(stringResource(R.string.purchased_label), color = MayasTheme.TextSecondary, fontSize = 12.sp)
-                    !item.isAvailableNow() -> Text(stringResource(R.string.soon_locked), color = MayasTheme.TextSecondary, fontSize = 12.sp)
-                    else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("🪙", fontSize = 12.sp)
-                        Text("${item.price}", color = MayasTheme.GlowGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
-}
-@RequiresApi(Build.VERSION_CODES.O)
-@Composable
-private fun FontSection(
-    fonts: List<ShopItem>,
-    ownedItems: List<String>,
-    currentFont: String,
-    onBuyItem: (String, Int, String) -> Unit,
-    onSelectItem: (String, ItemType) -> Unit
-) {
-    var previewId by remember(currentFont) { mutableStateOf(currentFont.ifEmpty { "default" }) }
-    val previewItem = fonts.find { it.id == previewId }
-
-    Text(
-        stringResource(R.string.font_preview_section),
-        color = MayasTheme.TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.08.em
-    )
-    Spacer(Modifier.height(10.dp))
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MayasTheme.Surface)
-            .padding(14.dp)
-    ) {
-        Text(
-            stringResource(R.string.text_preview_hint),
-            color = MayasTheme.TextPrimary,
-            fontSize = 16.sp,
-            fontFamily = ShopConstants.getFontFamily(previewId),
-            lineHeight = 20.sp
-        )
-        if (previewItem != null && previewId != "default") {
-            Spacer(Modifier.height(12.dp))
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                ShopPreviewActions(
-                    isEquipped = currentFont.ifEmpty { "default" } == previewId,
-                    isOwned = ownedItems.contains(previewId),
-                    isLocked = !previewItem.isAvailableNow(),
-                    price = previewItem.price,
-                    onApply = { onSelectItem(previewId, ItemType.FONT) },
-                    onBuy = { if (previewItem.isAvailableNow()) onBuyItem(previewId, previewItem.price, previewItem.name) }
-                )
-            }
-        }
-    }
-
-    Spacer(Modifier.height(18.dp))
-    Text(
-        stringResource(R.string.all_fonts_section),
-        color = MayasTheme.TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.08.em
-    )
-    Spacer(Modifier.height(10.dp))
-    fonts.forEach { item ->
-        val isOwned = item.id == "default" || ownedItems.contains(item.id)
-        val isEquipped = currentFont.ifEmpty { "default" } == item.id
-        val isPreviewing = previewId == item.id
-        val rarity = ShopConstants.rarityOf(item)
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isPreviewing) MayasTheme.Accent.copy(alpha = 0.08f) else MayasTheme.Surface,
-            border = BorderStroke(if (isPreviewing) 1.5.dp else 0.5.dp, shopItemBorderColor(rarity, isPreviewing)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp)
-                .clickable { previewId = item.id }
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    stringResource(R.string.sample_text_aa),
-                    color = MayasTheme.TextPrimary,
-                    fontSize = 16.sp,
-                    fontFamily = ShopConstants.getFontFamily(item.id),
-                    modifier = Modifier.width(30.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(item.name, color = MayasTheme.TextPrimary, fontSize = 14.sp)
-                    ShopItemBadgeRow(item, modifier = Modifier.padding(top = 3.dp))
-                }
-                when {
-                    isEquipped -> Text(stringResource(R.string.in_use_label), color = MayasTheme.Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    isOwned -> Text(stringResource(R.string.purchased_label), color = MayasTheme.TextSecondary, fontSize = 12.sp)
-                    !item.isAvailableNow() -> Text(stringResource(R.string.soon_locked), color = MayasTheme.TextSecondary, fontSize = 12.sp)
-                    else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("🪙", fontSize = 12.sp)
-                        Text("${item.price}", color = MayasTheme.GlowGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
-}
-@RequiresApi(Build.VERSION_CODES.O)
-@Composable
-private fun EffectSection(
-    effects: List<ShopItem>,
-    ownedItems: List<String>,
-    currentEffect: String,
-    onBuyItem: (String, Int, String) -> Unit,
-    onSelectItem: (String, ItemType) -> Unit
-) {
-    var previewId by remember(currentEffect) { mutableStateOf(currentEffect.ifEmpty { "none" }) }
-    val previewItem = effects.find { it.id == previewId }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "effect_pulse")
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(tween(700), repeatMode = RepeatMode.Reverse),
-        label = "effect_pulse_scale"
-    )
-
-    Text(
-        stringResource(R.string.effect_preview_section),
-        color = MayasTheme.TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.08.em
-    )
-    Spacer(Modifier.height(10.dp))
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MayasTheme.Surface)
-            .padding(14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(38.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    previewItem?.icon ?: "✨",
-                    fontSize = 26.sp,
-                    modifier = Modifier.graphicsLayer(
-                        scaleX = if (previewId != "none") pulse else 1f,
-                        scaleY = if (previewId != "none") pulse else 1f
-                    )
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    previewItem?.name ?: stringResource(R.string.no_effect_label),
-                    color = MayasTheme.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    stringResource(R.string.message_send_preview_hint),
-                    color = MayasTheme.TextSecondary,
-                    fontSize = 11.5.sp
-                )
-            }
-            if (previewItem != null && previewId != "none") {
-                ShopPreviewActions(
-                    isEquipped = currentEffect.ifEmpty { "none" } == previewId,
-                    isOwned = ownedItems.contains(previewId),
-                    isLocked = !previewItem.isAvailableNow(),
-                    price = previewItem.price,
-                    onApply = { onSelectItem(previewId, ItemType.EFFECT) },
-                    onBuy = { if (previewItem.isAvailableNow()) onBuyItem(previewId, previewItem.price, previewItem.name) }
-                )
-            }
-        }
-    }
-
-    Spacer(Modifier.height(18.dp))
-    Text(
-        stringResource(R.string.all_effects_section),
-        color = MayasTheme.TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.08.em
-    )
-    Spacer(Modifier.height(10.dp))
-    ShopGrid(items = effects, columns = 3, spacing = 8.dp) { item ->
-        val isOwned = item.id == "none" || ownedItems.contains(item.id)
-        val isEquipped = currentEffect.ifEmpty { "none" } == item.id
-        val isPreviewing = previewId == item.id
-        val rarity = ShopConstants.rarityOf(item)
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isPreviewing) MayasTheme.Accent.copy(alpha = 0.08f) else MayasTheme.Surface,
-            border = BorderStroke(if (isPreviewing) 1.5.dp else 0.5.dp, shopItemBorderColor(rarity, isPreviewing)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clickable { previewId = item.id }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(item.icon ?: "✨", fontSize = 22.sp)
-                Spacer(Modifier.height(3.dp))
-                Text(item.name, fontSize = 9.5.sp, color = MayasTheme.TextSecondary, maxLines = 1, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(2.dp))
-                when {
-                    isEquipped -> Icon(Icons.Default.Check, null, tint = MayasTheme.Accent, modifier = Modifier.size(12.dp))
-                    isOwned -> Text(stringResource(R.string.has_it_label), fontSize = 9.5.sp, color = MayasTheme.TextSecondary)
-                    !item.isAvailableNow() -> Text(stringResource(R.string.soon_locked), fontSize = 9.sp, color = MayasTheme.TextSecondary)
-                    else -> Text("${item.price} 🪙", fontSize = 9.5.sp, color = MayasTheme.TextSecondary)
-                }
-            }
-        }
-    }
-}
-@Composable
-private fun ShopBannersSection(
-    banners: List<ShopBanner>,
-    onBannerClick: (ShopBanner) -> Unit
-) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(banners, key = { it.id }) { banner ->
-            Surface(
-                modifier = Modifier
-                    .width(300.dp)
-                    .height(124.dp)
-                    .clickable { onBannerClick(banner) },
-                shape = RoundedCornerShape(16.dp),
-                color = MayasTheme.Surface,
-                border = BorderStroke(0.5.dp, MayasTheme.Outline)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (banner.imageUrl.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .width(104.dp)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
-                                .background(MayasTheme.Background)
-                        ) {
-                            coil.compose.AsyncImage(
-                                model = banner.imageUrl,
-                                contentDescription = banner.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .width(72.dp)
-                                .fillMaxHeight()
-                                .background(PremiumGradientSubtle),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MayasTheme.GlowGold, modifier = Modifier.size(28.dp))
-                        }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = banner.title,
-                            color = MayasTheme.TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (banner.subtitle.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = banner.subtitle,
-                                color = MayasTheme.TextSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.shop_label),
-                            color = MayasTheme.Accent,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NotMayasPlusShopSection(balance: Int) {
+internal fun NotMayasPlusShopSection(balance: Int) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val planCachePrefs = remember(context) {
@@ -2211,251 +1363,21 @@ private fun ShopBody(
     currentEffect: String,
     footer: (@Composable () -> Unit)? = null
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val allItems by ShopRepository.items.collectAsState()
-    val shopBanners by ShopBannerRepository.banners.collectAsState()
-    val activeShopBanners = remember(shopBanners) {
-        shopBanners.filter { it.isActive && (it.title.isNotBlank() || it.subtitle.isNotBlank() || it.imageUrl.isNotBlank()) }
-    }
-    val emojis = remember(allItems) { allItems.filter { it.type == ItemType.EMOJI_STATUS } }
-    val styles = remember(allItems) { allItems.filter { it.type == ItemType.BUBBLE } }
-    val fonts = remember(allItems) { allItems.filter { it.type == ItemType.FONT } }
-    val effects = remember(allItems) { allItems.filter { it.type == ItemType.EFFECT } }
-    val equippedIds = remember(currentEmoji, messageStyle, currentFont, currentEffect) {
-        setOf(currentEmoji, messageStyle, currentFont, currentEffect).filter { it.isNotEmpty() }.toSet()
-    }
-
-    var selectedCategory by remember { mutableStateOf(ShopCategory.DAILY) }
-    var dailyDeals by remember { mutableStateOf<List<ShopConstants.DailyDeal>>(emptyList()) }
-    var dealsLoading by remember { mutableStateOf(true) }
-    var msUntilReset by remember { mutableLongStateOf(ShopConstants.millisUntilNextDailyReset()) }
-    var pendingPurchase by remember { mutableStateOf<PendingPurchase?>(null) }
-    val animatedBalance by animateIntAsState(
-        targetValue = balance,
-        animationSpec = tween(600),
-        label = "shop_balance"
+    MayasShop(
+        modifier = modifier,
+        contentModifier = contentModifier,
+        balance = balance,
+        ownedItems = ownedItems,
+        onBuyItem = onBuyItem,
+        onSelectItem = onSelectItem,
+        currentEmoji = currentEmoji,
+        messageStyle = messageStyle,
+        currentFont = currentFont,
+        currentEffect = currentEffect,
+        footer = footer
     )
-
-    val requestBuy: (String, Int, String) -> Unit = { id, price, name ->
-        if (price > balance) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.shop_not_enough_coins, formatCoins(price - balance)),
-                Toast.LENGTH_SHORT
-            ).show()
-        } else {
-            pendingPurchase = PendingPurchase(id, price, name)
-        }
-    }
-
-    suspend fun refreshDailyDeals() {
-        val result = try {
-            com.dan1eidtj.data.getDailyDealsViaBackend()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-        when (result) {
-            is com.dan1eidtj.data.DailyDealsResult.Success -> {
-                dailyDeals = result.items.mapNotNull { remote ->
-                    val item = allItems.find { it.id == remote.itemId } ?: return@mapNotNull null
-                    ShopConstants.DailyDeal(item, remote.discountPercent)
-                }
-            }
-            else -> {
-                if (dailyDeals.isEmpty()) {
-                    dailyDeals = ShopConstants.getDailyDeals(pool = allItems)
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(allItems) {
-        if (allItems.isEmpty()) {
-            dealsLoading = true
-            return@LaunchedEffect
-        }
-        dealsLoading = true
-        refreshDailyDeals()
-        dealsLoading = false
-        var previous = ShopConstants.millisUntilNextDailyReset()
-        msUntilReset = previous
-        while (true) {
-            delay(30_000L)
-            val current = ShopConstants.millisUntilNextDailyReset()
-            msUntilReset = current
-            if (current > previous) refreshDailyDeals()
-            previous = current
-        }
-    }
-
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                stringResource(R.string.shop_label),
-                color = MayasTheme.TextPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MayasTheme.GlowGold.copy(alpha = 0.12f),
-                border = BorderStroke(0.5.dp, MayasTheme.GlowGold.copy(alpha = 0.35f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text("🪙", fontSize = 13.sp)
-                    Text(
-                        formatCoins(animatedBalance),
-                        color = MayasTheme.GlowGold,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(thickness = 0.5.dp, color = MayasTheme.Divider)
-
-        ShopCategoryTabs(
-            selected = selectedCategory,
-            onSelect = { selectedCategory = it }
-        )
-
-        HorizontalDivider(thickness = 0.5.dp, color = MayasTheme.Divider)
-
-        AnimatedContent(
-            targetState = selectedCategory,
-            modifier = contentModifier,
-            transitionSpec = {
-                (fadeIn(tween(150)) togetherWith fadeOut(tween(150)))
-            },
-            label = "shop_category"
-        ) { category ->
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
-            ) {
-                when (category) {
-                    ShopCategory.DAILY -> {
-                        if (activeShopBanners.isNotEmpty()) {
-                            ShopBannersSection(
-                                banners = activeShopBanners,
-                                onBannerClick = { banner ->
-                                    selectedCategory = when (banner.targetType) {
-                                        ItemType.BUBBLE -> ShopCategory.BUBBLE
-                                        ItemType.EMOJI_STATUS -> ShopCategory.EMOJI
-                                        ItemType.FONT -> ShopCategory.FONT
-                                        ItemType.EFFECT -> ShopCategory.EFFECT
-                                        ItemType.COLOR_SCHEME, ItemType.ANIMATION, null -> ShopCategory.ALL
-                                    }
-                                }
-                            )
-                            Spacer(Modifier.height(16.dp))
-                        }
-                        AdEarnSection(embedded = true)
-                        Spacer(Modifier.height(16.dp))
-                        DailyDealsSection(
-                            dailyDeals = dailyDeals,
-                            isLoading = dealsLoading,
-                            msUntilReset = msUntilReset,
-                            ownedItems = ownedItems,
-                            equippedIds = equippedIds,
-                            onBuyItem = requestBuy,
-                            onSelectItem = onSelectItem
-                        )
-                    }
-
-                    ShopCategory.ALL -> {
-                        EmojiSection(emojis, ownedItems, currentEmoji, requestBuy, onSelectItem)
-                        Spacer(Modifier.height(20.dp))
-                        BubbleStylesSection(styles, ownedItems, messageStyle, requestBuy, onSelectItem)
-                        Spacer(Modifier.height(20.dp))
-                        FontSection(fonts, ownedItems, currentFont, requestBuy, onSelectItem)
-                        Spacer(Modifier.height(20.dp))
-                        EffectSection(effects, ownedItems, currentEffect, requestBuy, onSelectItem)
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            stringResource(R.string.more_items_soon),
-                            color = MayasTheme.TextSecondary,
-                            fontSize = 12.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .alpha(0.4f),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    ShopCategory.BUBBLE -> BubbleStylesSection(styles, ownedItems, messageStyle, requestBuy, onSelectItem)
-                    ShopCategory.EMOJI -> EmojiSection(emojis, ownedItems, currentEmoji, requestBuy, onSelectItem)
-                    ShopCategory.FONT -> FontSection(fonts, ownedItems, currentFont, requestBuy, onSelectItem)
-                    ShopCategory.EFFECT -> EffectSection(effects, ownedItems, currentEffect, requestBuy, onSelectItem)
-                    ShopCategory.OTHER -> NotMayasPlusShopSection(balance = balance)
-                }
-            }
-        }
-
-        if (footer != null) {
-            HorizontalDivider(thickness = 0.5.dp, color = MayasTheme.Surface)
-            footer()
-        }
-    }
-
-    pendingPurchase?.let { purchase ->
-        AlertDialog(
-            onDismissRequest = { pendingPurchase = null },
-            containerColor = MayasTheme.Surface,
-            shape = RoundedCornerShape(20.dp),
-            title = {
-                Text(stringResource(R.string.shop_confirm_title), color = MayasTheme.TextPrimary)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        stringResource(R.string.shop_confirm_message, purchase.name, formatCoins(purchase.price)),
-                        color = MayasTheme.TextPrimary,
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        stringResource(R.string.shop_confirm_balance_after, formatCoins(balance - purchase.price)),
-                        color = MayasTheme.TextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onBuyItem(purchase.id, purchase.price, purchase.name)
-                        pendingPurchase = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MayasTheme.GlowGold,
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Text(stringResource(R.string.shop_confirm_buy), fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingPurchase = null }) {
-                    Text(stringResource(com.dan1eidtj.mayas.ui.R.string.cancel), color = MayasTheme.TextSecondary)
-                }
-            }
-        )
-    }
 }
+
 
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -2589,7 +1511,8 @@ fun ImagePickerDialog(
     onDismiss: () -> Unit,
     onGallery: () -> Unit,
     onSystemIcon: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onAnimated: (() -> Unit)? = null
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2605,6 +1528,15 @@ fun ImagePickerDialog(
                     modifier = Modifier.clickable { onGallery() },
                     colors = ListItemDefaults.colors(containerColor = MayasTheme.Surface)
                 )
+                if (!isGroup && onAnimated != null) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.animated_avatar_label), color = MayasTheme.TextPrimary) },
+                        supportingContent = { Text(stringResource(R.string.animated_plus_hint), color = MayasTheme.TextSecondary) },
+                        leadingContent = { Icon(Icons.Default.Gif, null, tint = MayasTheme.GlowGold) },
+                        modifier = Modifier.clickable { onAnimated() },
+                        colors = ListItemDefaults.colors(containerColor = MayasTheme.Surface)
+                    )
+                }
                 if (!isGroup) {
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.system_icon_label), color = MayasTheme.TextPrimary) },

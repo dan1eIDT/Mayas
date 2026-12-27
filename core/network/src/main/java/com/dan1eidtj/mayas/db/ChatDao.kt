@@ -61,6 +61,9 @@ interface ChatDao {
     @Query("DELETE FROM chats_table")
     suspend fun clearAllChats()
 
+    @Query("UPDATE chats_table SET draftText = NULL WHERE chatId = :chatId")
+    suspend fun clearDraft(chatId: String)
+
     @Query("SELECT * FROM chats_table WHERE chatId = :chatId")
     suspend fun getChatById(chatId: String): ChatEntity?
 
