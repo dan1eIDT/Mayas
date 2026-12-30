@@ -1,6 +1,22 @@
+/* Copyright (C) 2026 dan1eIDT */
 package com.dan1eidtj.mayas.core_ui.ui.components
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.rememberCoroutineScope
+import com.dan1eidtj.mayas.ui.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.URL
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -61,6 +77,26 @@ fun FullScreenImageViewer(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    val download: ((String) -> Unit)? = onDownload ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        { source ->
+            if (!saving) {
+                saving = true
+                scope.launch {
+                    val saved = saveImageToGallery(context, source)
+                    Toast.makeText(
+                        context,
+                        if (saved) R.string.image_saved else R.string.image_save_failed,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    saving = false
+                }
+            }
+        }
+    } else {
+        null
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -243,7 +279,7 @@ fun FullScreenImageViewer(
                 Icon(Icons.Default.Close, contentDescription = "Закрыть", tint = Color.White)
             }
 
-            if (onShare != null || onDownload != null) {
+            if (onShare != null || download != null) {
                 Row(
                     modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)
                 ) {
@@ -252,8 +288,8 @@ fun FullScreenImageViewer(
                             Icon(Icons.Default.Share, contentDescription = "Поделиться", tint = Color.White)
                         }
                     }
-                    if (onDownload != null) {
-                        IconButton(onClick = { onDownload(imageUrl) }) {
+                    if (download != null) {
+                        IconButton(onClick = { download(imageUrl) }) {
                             Icon(Icons.Default.Download, contentDescription = "Скачать", tint = Color.White)
                         }
                     }
@@ -262,3 +298,35 @@ fun FullScreenImageViewer(
         }
     }
 }
+
+@RequiresApi(Build.VERSION_CODES.Q)
+private suspend fun saveImageToGallery(context: Context, source: String): Boolean =
+    withContext(Dispatchers.IO) {
+        val extension = source.substringBefore('?').substringAfterLast('.', "").lowercase()
+            .takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif") } ?: "jpg"
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "Mayas_${System.currentTimeMillis()}.$extension")
+            put(MediaStore.Images.Media.MIME_TYPE, if (extension == "jpg") "image/jpeg" else "image/$extension")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Mayas")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val target = runCatching {
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return@withContext false
+        runCatching {
+            val input = when {
+                source.startsWith("http") -> URL(source).openStream()
+                source.startsWith("content:") || source.startsWith("file:") -> resolver.openInputStream(Uri.parse(source))
+                else -> File(source).inputStream()
+            } ?: error("input")
+            input.use { from ->
+                (resolver.openOutputStream(target) ?: error("output")).use { from.copyTo(it) }
+            }
+            resolver.update(target, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            true
+        }.getOrElse {
+            resolver.delete(target, null, null)
+            false
+        }
+    }

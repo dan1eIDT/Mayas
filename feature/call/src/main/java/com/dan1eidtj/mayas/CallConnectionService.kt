@@ -137,6 +137,8 @@ class CallConnectionService : Service() {
 
                             val needsMicUpgrade = isIncoming &&
                                     !microphoneTypeUpgraded &&
+                                    checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED &&
                                     (state == CallState.CONNECTING || state == CallState.CONNECTED)
 
                             if (needsMicUpgrade) {
@@ -235,6 +237,10 @@ class CallConnectionService : Service() {
         val muteText = if (callManager.isMuted.value) getString(R.string.mic_on) else getString(R.string.mic_off)
         val speakerText = if (callManager.isSpeakerOn.value) getString(R.string.speaker) else getString(R.string.earpiece)
 
+        if (!(isIncoming && state == CallState.INCOMING)) {
+            return govorilka(peerName, state, contentPendingIntent, muteText, mutePendingIntent, declinePendingIntent)
+        }
+
         val builder = NotificationCompat.Builder(this, CallNotifications.CHANNEL_ID_CALLS)
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setContentIntent(contentPendingIntent)
@@ -292,6 +298,34 @@ class CallConnectionService : Service() {
         return builder.build()
     }
 
+    private fun govorilka(
+        peerName: String,
+        state: CallState,
+        open: PendingIntent,
+        muteText: String,
+        mute: PendingIntent,
+        hangUp: PendingIntent
+    ): Notification {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                android.app.NotificationChannel("mayas_voice", "Голосовая связь", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val title = if (state == CallState.CONNECTED) "Голосовая связь подключена" else "Соединяемся..."
+        return NotificationCompat.Builder(this, "mayas_voice")
+            .setSmallIcon(R.drawable.ic_govorilka)
+            .setColor(0xFF5865F2.toInt())
+            .setContentTitle(title)
+            .setContentText(peerName)
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .addAction(0, muteText, mute)
+            .addAction(0, "Отключиться", hangUp)
+            .build()
+    }
+
     private fun buildFallbackNotification(): Notification =
         NotificationCompat.Builder(this, CallNotifications.CHANNEL_ID_CALLS)
             .setContentTitle(getString(R.string.incoming_call))
@@ -315,7 +349,7 @@ class CallConnectionService : Service() {
                 .document(peerId)
                 .get()
                 .await()
-            val name = doc.getString("name") ?: peerId
+            val name = com.dan1eidtj.data.ContactsRepository.contactName(peerId, doc.getString("name") ?: peerId)
             val photoUrl = doc.getString("photoUrl")
             name to photoUrl
         } catch (e: Exception) {
@@ -329,6 +363,18 @@ class CallConnectionService : Service() {
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun startForegroundCompat(notification: Notification, includeMicrophone: Boolean) {
+        val micAllowed = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        runCatching { raiseForeground(notification, includeMicrophone && micAllowed) }
+            .onFailure {
+                android.util.Log.w("CallConnectionService", "mic fgs refused", it)
+                microphoneTypeUpgraded = false
+                runCatching { raiseForeground(notification, false) }
+            }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun raiseForeground(notification: Notification, includeMicrophone: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
 
 
@@ -346,7 +392,8 @@ class CallConnectionService : Service() {
             startForeground(
                 CallNotifications.CALL_NOTIFICATION_ID,
                 notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                if (includeMicrophone) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                else android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
             )
         } else {
             startForeground(CallNotifications.CALL_NOTIFICATION_ID, notification)

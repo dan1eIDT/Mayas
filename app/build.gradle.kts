@@ -17,8 +17,8 @@ android {
     defaultConfig {
         applicationId = "com.dan1eidtj.mayas"
         minSdk = 24
-        versionCode = 9
-        versionName = "1.4"
+        versionCode = 10
+        versionName = "1.4.1"
         multiDexEnabled = true
 
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

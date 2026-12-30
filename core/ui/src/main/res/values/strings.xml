@@ -41,6 +41,10 @@
     <string name="event_x_day">День Х</string>
     <string name="event_try_tg">Также попробуйте TG!</string>
 
+    <string name="save_image">Сохранить картинку</string>
+    <string name="image_saved">Сохранено в галерею</string>
+    <string name="image_save_failed">Не удалось сохранить</string>
+
     <!-- Shop purchase errors: shared between feature:auth (AuthVM) and feature:profile (MonetizationVM) -->
     <string name="error_item_not_found">Товар не найден</string>
     <string name="error_item_unavailable">Товар сейчас недоступен</string>

@@ -45,7 +45,9 @@ class IncomingCallActivity : ComponentActivity() {
 
         if (savedInstanceState == null && intent?.getBooleanExtra(EXTRA_AUTO_ACCEPT, false) == true) {
             val callId = intent?.getStringExtra(CallConnectionService.EXTRA_CALL_ID)
-            if (callId != null) {
+            val micAllowed = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (callId != null && micAllowed) {
                 callManager.acceptCall(callId)
             }
         }

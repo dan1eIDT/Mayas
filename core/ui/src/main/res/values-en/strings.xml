@@ -44,6 +44,10 @@
     <string name="event_x_day">Day X</string>
     <string name="event_try_tg">Also give TG a try!</string>
 
+    <string name="save_image">Save image</string>
+    <string name="image_saved">Saved to gallery</string>
+    <string name="image_save_failed">Could not save</string>
+
     <!-- Shop purchase errors: shared between feature:auth (AuthVM) and feature:profile (MonetizationVM) -->
     <string name="error_item_not_found">Item not found</string>
     <string name="error_item_unavailable">This item isn\'t available right now</string>

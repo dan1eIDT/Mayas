@@ -231,6 +231,7 @@ object OutboxManager {
                         if (attempts >= MAX_ATTEMPTS) OutboxEntity.STATE_FAILED else OutboxEntity.STATE_PENDING,
                         attempts
                     )
+                    if (attempts < MAX_ATTEMPTS) scheduleRetry(context, attempts)
                 }
             }
         }

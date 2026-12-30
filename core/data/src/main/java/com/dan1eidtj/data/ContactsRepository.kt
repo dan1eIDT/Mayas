@@ -73,6 +73,19 @@ data class ContactsSyncResult(
 )
 
 object ContactsRepository {
+    @Volatile
+    private var cached: Pair<Long, Map<String, SavedMayasContact>>? = null
+
+    suspend fun contactName(uid: String, fallback: String): String = runCatching {
+        val me = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser!!.uid
+        val now = System.currentTimeMillis()
+        val saved = cached?.takeIf { now - it.first < 15_000 }?.second
+            ?: decodeSavedContacts(savedContactsDocument(me).get().await().get("contacts"))
+                .associateBy { it.uid }
+                .also { cached = now to it }
+        saved[uid]?.let { it.customDisplayName.ifBlank { it.deviceName } }.orEmpty().ifBlank { fallback }
+    }.getOrDefault(fallback)
+
 
     private val db: FirebaseFirestore
         get() = FirebaseFirestore.getInstance()

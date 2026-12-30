@@ -32,11 +32,9 @@ class MayasApplication : MultiDexApplication(), CallManagerProvider {
             currentUserIdProvider = { FirebaseAuth.getInstance().currentUser?.uid.orEmpty() },
             showError = { message ->
 
-                Toast.makeText(
-                    applicationContext,
-                    message,
-                    Toast.LENGTH_LONG
-                ).show()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+                }
 
             }
         )

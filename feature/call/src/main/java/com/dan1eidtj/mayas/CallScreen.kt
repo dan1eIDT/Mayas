@@ -1,48 +1,50 @@
 package com.dan1eidtj.mayas
 
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.core.*
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.TextStyle
-import com.dan1eidtj.mayas.core.ui.theme.MayasTheme
-import com.dan1eidtj.mayas.core.ui.theme.contrastingContentColor
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.runtime.remember
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import com.dan1eidtj.mayas.core_ui.ui.components.UserAvatarView
+import kotlinx.coroutines.delay
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 
+private val Night = Color(0xFF111214)
+private val Tile = Color(0xFF1E1F22)
+private val Knob = Color(0xFF35373C)
+private val Green = Color(0xFF23A55A)
+private val Red = Color(0xFFF23F43)
+
+internal val deafened = mutableStateOf(false)
+internal var skipPip = false
 
 @Composable
 fun CallScreen(
@@ -50,251 +52,199 @@ fun CallScreen(
     onAccept: () -> Unit,
     onDeclineOrEnd: () -> Unit,
     onToggleMute: () -> Unit,
-    onToggleSpeaker: () -> Unit
+    onToggleSpeaker: () -> Unit,
+    onMinimize: (() -> Unit)? = null
 ) {
     if (state !is CallScreenState.Active) return
+    val context = LocalContext.current
+    val canShare by Zamochnaya.canShare.collectAsState()
+    val sharing by Zamochnaya.sharing.collectAsState()
+    val remote by Zamochnaya.remoteVideo.collectAsState()
+    var pulse by remember { mutableStateOf(Pulse()) }
+    val live by Zamochnaya.theirs.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+    val reconnecting by Zamochnaya.reconnecting.collectAsState()
+    var watching by remember { mutableStateOf(false) }
+    var full by remember { mutableStateOf(false) }
+    var deaf by deafened
+    val vr = isVr()
+    LaunchedEffect(watching) { Zamochnaya.client?.setWatching(watching) }
+    DisposableEffect(Unit) { onDispose { Zamochnaya.client?.setWatching(false) } }
+    var settings by remember { mutableStateOf(false) }
 
-    val backgroundGradient = MayasTheme.PurpleGradient
+    LaunchedEffect(Unit) {
+        while (true) {
+            Zamochnaya.client?.pulse { pulse = it }
+            delay(500)
+            if (deaf) Zamochnaya.client?.setRemoteVolume(0f)
+        }
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(colors = backgroundGradient))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 48.dp, horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            CallHeader(
-                state = state,
-                modifier = Modifier.weight(1f)
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) onAccept()
+    }
+    val screenLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        skipPip = false
+        val data = it.data
+        if (it.resultCode == Activity.RESULT_OK && data != null) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, Podglyadyvatel::class.java).putExtra("permission", data)
             )
+        }
+    }
 
-            if (!state.isEnded) {
-                if (state.isIncoming) {
-                    IncomingControls(onAccept = onAccept, onDecline = onDeclineOrEnd)
+    LaunchedEffect(live) {
+        if (!live) {
+            watching = false
+            full = false
+        }
+    }
+
+    val track = remote
+    if (full && watching && track != null) {
+        FullStream(track) { full = false }
+        return
+    }
+
+    Column(
+        Modifier.fillMaxSize().background(Night).systemBarsPadding().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            onMinimize?.let {
+                IconButton(onClick = it) { Icon(Icons.Filled.KeyboardArrowDown, "Свернуть", tint = Color.White) }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(state.peerId, color = Color.White, fontSize = 18.sp)
+                Text(
+                    if (reconnecting) "Переподключение..." else state.statusText,
+                    color = if (reconnecting) Color(0xFFF0B232) else Color.Gray,
+                    fontSize = 13.sp
+                )
+            }
+            pulse.ping?.let {
+                val color = if (it < 100) Green else if (it < 250) Color(0xFFF0B232) else Red
+                Icon(Icons.Filled.SignalCellularAlt, null, tint = color)
+                Text(" $it мс", color = color, fontSize = 13.sp)
+            }
+        }
+
+        if (live && track != null) {
+            Box(
+                Modifier.fillMaxWidth().weight(1.4f).clip(RoundedCornerShape(16.dp)).background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                if (watching) {
+                    Stream(track, Modifier.fillMaxSize())
+                    Row(Modifier.align(Alignment.BottomEnd)) {
+                        TextButton(onClick = { watching = false }) { Text("Выйти", color = Color.White) }
+                        TextButton(onClick = { full = true }) { Text("На весь экран", color = Color.White) }
+                    }
                 } else {
-                    ActiveCallControls(
-                        isMuted = state.isMuted,
-                        isSpeakerOn = state.isSpeakerOn,
-                        onToggleMute = onToggleMute,
-                        onToggleSpeaker = onToggleSpeaker,
-                        onEndCall = onDeclineOrEnd
-                    )
+                    Button(onClick = { watching = true; full = vr }) { Text("Смотреть стрим") }
+                }
+            }
+        }
+
+        Person(state, pulse.them, Modifier.fillMaxWidth().weight(1f))
+
+        Box(
+            Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(16.dp)).background(Tile)
+                .border(2.dp, if (pulse.me && !state.isMuted) Green else Color.Transparent, RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                if (sharing) "Ты · в эфире" else if (deaf) "Ты · оглох" else if (state.isMuted) "Ты · в муте" else "Ты",
+                color = Color.White
+            )
+        }
+
+        if (!state.isEnded) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Tile).padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                if (state.isIncoming) {
+                    Round(Icons.Filled.CallEnd, "Отклонить", Red, onClick = onDeclineOrEnd)
+                    Round(Icons.Filled.Call, "Принять", Green) {
+                        val mic = Manifest.permission.RECORD_AUDIO
+                        if (context.checkSelfPermission(mic) == PackageManager.PERMISSION_GRANTED) onAccept()
+                        else micLauncher.launch(mic)
+                    }
+                } else {
+                    Round(
+                        if (state.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic, "Микрофон",
+                        if (state.isMuted) Red else Knob
+                    ) {
+                        if (deaf) {
+                            deaf = false
+                            Zamochnaya.client?.setRemoteVolume(Krutilki.volume)
+                        }
+                        onToggleMute()
+                    }
+                    Round(Icons.Filled.HeadsetOff, "Оглохнуть", if (deaf) Red else Knob) {
+                        deaf = !deaf
+                        Zamochnaya.client?.setRemoteVolume(if (deaf) 0f else Krutilki.volume)
+                        if (deaf != state.isMuted) onToggleMute()
+                    }
+                    Round(Icons.Filled.VolumeUp, "Динамик", if (state.isSpeakerOn) Green else Knob, onClick = onToggleSpeaker)
+                    if (canShare) {
+                        Round(Icons.Filled.ScreenShare, "Демка", if (sharing) Green else Knob) {
+                            if (sharing) {
+                                context.stopService(Intent(context, Podglyadyvatel::class.java))
+                            } else {
+                                picking = true
+                            }
+                        }
+                    }
+                    Round(Icons.Filled.Tune, "Звук", Knob) { settings = true }
+                    Round(Icons.Filled.CallEnd, "Завершить", Red, onClick = onDeclineOrEnd)
                 }
             }
         }
     }
+    if (settings) KrutilkiSheet { settings = false }
+    if (picking) KinoshnikDialog(onClose = { picking = false }) {
+        picking = false
+        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenLauncher.also { skipPip = true }.launch(manager.createScreenCaptureIntent())
+    }
 }
 
 @Composable
-private fun CallHeader(
-    state: CallScreenState.Active,
-    modifier: Modifier = Modifier
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.25f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scale"
-    )
-
-
-    val glowColor = when (state.profileGlow) {
-        "pink" -> MayasTheme.GlowPink
-        "blue" -> MayasTheme.GlowBlue
-        "green" -> MayasTheme.GlowGreen
-        "gold" -> MayasTheme.GlowGold
-        "red" -> MayasTheme.GlowRed
-        else -> MayasTheme.GlowPurple
-    }
-
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-
-            Box(
-                modifier = Modifier
-                    .size(130.dp)
-                    .graphicsLayer(scaleX = pulseScale, scaleY = pulseScale)
-                    .clip(CircleShape)
-                    .background(glowColor.copy(alpha = 0.4f))
-            )
-
-
+private fun Person(state: CallScreenState.Active, talking: Boolean, modifier: Modifier) {
+    Box(modifier.clip(RoundedCornerShape(16.dp)).background(Tile), contentAlignment = Alignment.Center) {
+        val ring by animateColorAsState(if (talking) Green else Color.Transparent, label = "ring")
+        Box(Modifier.border(3.dp, ring, CircleShape).padding(6.dp)) {
             UserAvatarView(
                 avatarUrl = state.avatarUrl,
                 useCustomAvatar = state.useCustomAvatar,
                 profileIcon = state.profileIcon,
                 profileGlow = state.profileGlow,
                 isPremium = state.isPremium,
-                frameType = state.avatarFrame ?: "none",
-                size = 120.dp
+                frameType = state.avatarFrame,
+                size = 96.dp
             )
         }
-
-
-        val titleColor = if (state.isPremium) {
-            remember {
-                Brush.linearGradient(colors = listOf(MayasTheme.GlowGold, Color(0xFFFFE082)))
-            }
-        } else null
-
-        Row(
-            modifier = Modifier.padding(top = 24.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (titleColor != null) {
-                Text(
-                    text = state.peerId,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(brush = titleColor)
-                )
-            } else {
-                Text(
-                    text = state.peerId,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MayasTheme.TextPrimary
-                )
-            }
-
-            if (state.isPremium) {
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Default.Verified,
-                    contentDescription = "Premium",
-                    tint = MayasTheme.GlowGold,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-
-        val statusTextColor by animateColorAsState(
-            targetValue = if (state.isEnded) MayasTheme.ErrorRed else MayasTheme.TextSecondary,
-            animationSpec = tween(300)
-        )
-
-        Text(
-            text = if (state.callType == CallType.VIDEO) "Видеозвонок · ${state.statusText}" else state.statusText,
-            modifier = Modifier.padding(top = 6.dp),
-            fontSize = 15.sp,
-            color = statusTextColor
-        )
+        Text(state.peerId, color = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
     }
 }
 
 @Composable
-private fun IncomingControls(
-    onAccept: () -> Unit,
-    onDecline: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 24.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        CallActionButton(
-            icon = Icons.Filled.CallEnd,
-            backgroundColor = MayasTheme.Error,
-            contentDescription = "Отклонить",
-            onClick = onDecline
-        )
-        CallActionButton(
-            icon = Icons.Filled.Call,
-            backgroundColor = MayasTheme.Success,
-            contentDescription = "Принять",
-            onClick = onAccept
-        )
-    }
-}
-
-@Composable
-private fun ActiveCallControls(
-    isMuted: Boolean,
-    isSpeakerOn: Boolean,
-    onToggleMute: () -> Unit,
-    onToggleSpeaker: () -> Unit,
-    onEndCall: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 24.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        CallToggleButton(
-            icon = if (isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-            isActive = isMuted,
-            contentDescription = "Микрофон",
-            onClick = onToggleMute
-        )
-        CallActionButton(
-            icon = Icons.Filled.CallEnd,
-            backgroundColor = MayasTheme.Error,
-            contentDescription = "Завершить звонок",
-            onClick = onEndCall
-        )
-        CallToggleButton(
-            icon = Icons.Filled.VolumeUp,
-            isActive = isSpeakerOn,
-            contentDescription = "Громкая связь",
-            onClick = onToggleSpeaker
-        )
-    }
-}
-
-@Composable
-private fun CallActionButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    backgroundColor: Color,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
+private fun Round(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) 0.85f else 1f, spring(dampingRatio = 0.4f), label = "press")
+    val tint by animateColorAsState(color, label = "color")
     Box(
-        modifier = Modifier
-            .size(64.dp)
-            .aspectRatio(1f)
+        Modifier.size(48.dp)
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(CircleShape)
-            .background(backgroundColor),
+            .background(tint)
+            .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick) {
-            Icon(imageVector = icon, contentDescription = contentDescription, tint = contrastingContentColor(backgroundColor))
-        }
-    }
-}
-
-@Composable
-private fun CallToggleButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    isActive: Boolean,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    val background = if (isActive) MayasTheme.Accent else MayasTheme.SurfaceVariant.copy(alpha = 0.5f)
-    val tint = if (isActive) MayasTheme.OnAccent else MayasTheme.TextPrimary
-
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .clip(CircleShape)
-            .background(background),
-        contentAlignment = Alignment.Center
-    ) {
-        IconButton(onClick = onClick) {
-            Icon(imageVector = icon, contentDescription = contentDescription, tint = tint)
-        }
+        Icon(icon, label, tint = Color.White)
     }
 }

@@ -10,7 +10,8 @@ data class CallSession(
     val type: CallType,
     val offer: String? = null,
     val answer: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val busy: Boolean = false
 ) {
 
     fun toFirestoreMap(): Map<String, Any?> = mapOf(
@@ -53,7 +54,8 @@ data class CallSession(
                 type = type,
                 offer = document.getString(FIELD_OFFER),
                 answer = document.getString(FIELD_ANSWER),
-                createdAt = document.getLong(FIELD_CREATED_AT) ?: 0L
+                createdAt = document.getLong(FIELD_CREATED_AT) ?: 0L,
+                busy = document.getBoolean("busy") == true
             )
         }
     }

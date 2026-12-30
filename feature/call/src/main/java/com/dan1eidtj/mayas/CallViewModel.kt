@@ -102,7 +102,10 @@ class CallViewModel(
         }.onSuccess { doc ->
             if (doc.exists()) {
                 _peerProfile.value = PeerProfile(
-                    name = doc.getString("name") ?: doc.getString("username"),
+                    name = com.dan1eidtj.data.ContactsRepository.contactName(
+                        peerId,
+                        doc.getString("name") ?: doc.getString("username") ?: peerId
+                    ),
                     avatarUrl = doc.getString("avatarUrl"),
                     useCustomAvatar = doc.getBoolean("useCustomAvatar") ?: true,
                     profileIcon = doc.getString("profileIcon") ?: "face",

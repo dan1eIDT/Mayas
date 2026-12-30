@@ -26,6 +26,7 @@ dependencies {
 
     implementation(project(":core:ui"))
     implementation(project(":core:network"))
+    implementation(project(":core:data"))
     implementation(libs.okhttp)
 
 
@@ -51,6 +52,7 @@ dependencies {
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.animation.core)
     implementation(libs.androidx.foundation)
+    implementation(project(":core:data"))
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.webrtc.android)

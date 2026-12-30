@@ -28,6 +28,7 @@ interface CallRepository {
     suspend fun updateAnswer(callId: String, answer: String): Result<Unit>
 
     suspend fun deleteCall(callId: String): Result<Unit>
+    suspend fun markBusy(callId: String): Result<Unit>
     suspend fun addIceCandidate(callId: String, role: CallParticipantRole, candidate: IceCandidateData): Result<Unit>
     fun observeIceCandidates(callId: String, fromRole: CallParticipantRole): Flow<IceCandidateData>
 }
@@ -165,6 +166,15 @@ class FirestoreCallRepository(
                 .update("answer", answer)
                 .await()
         }
+
+    override suspend fun markBusy(callId: String): Result<Unit> = runCatching {
+        callsCollection.document(callId)
+            .update(mapOf("state" to CallState.REJECTED.name, "busy" to true))
+            .await()
+        Unit
+    }.recoverCatching {
+        updateCallState(callId, CallState.REJECTED).getOrThrow()
+    }
 
     override suspend fun deleteCall(callId: String): Result<Unit> = runCatching {
         callsCollection.document(callId)

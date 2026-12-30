@@ -2,6 +2,8 @@ package com.dan1eidtj.mayas
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
@@ -11,6 +13,8 @@ import android.util.Log
 
 interface AudioController {
 
+
+    var onInterrupted: ((Boolean) -> Unit)?
 
     fun start()
 
@@ -37,14 +41,22 @@ class SystemAudioController(
 
 
 
+    override var onInterrupted: ((Boolean) -> Unit)? = null
+    private var active = false
+    private var loudspeaker = false
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = route()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = route()
+    }
+
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                Log.w(TAG, "Audio focus lost during call: $focusChange")
-            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> onInterrupted?.invoke(true)
             AudioManager.AUDIOFOCUS_GAIN -> {
-                Log.d(TAG, "Audio focus regained")
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                route()
+                onInterrupted?.invoke(false)
             }
             else -> Unit
         }
@@ -55,31 +67,68 @@ class SystemAudioController(
         previousSpeakerphoneOn = audioManager.isSpeakerphoneOn
 
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        audioManager.isSpeakerphoneOn = false
         requestAudioFocus()
-        acquireProximityWakeLock()
+        active = true
+        loudspeaker = false
+        audioManager.registerAudioDeviceCallback(deviceCallback, null)
+        route()
     }
 
     override fun setLoudspeakerEnabled(enabled: Boolean) {
-        audioManager.isSpeakerphoneOn = enabled
-
-
-        if (enabled) releaseProximityWakeLock() else acquireProximityWakeLock()
+        loudspeaker = enabled
+        route()
     }
 
     override fun onWiredHeadsetStateChanged(connected: Boolean) {
-
-
-        if (connected) {
-            audioManager.isSpeakerphoneOn = false
-        }
+        route()
     }
 
     override fun release() {
+        if (!active) return
+        active = false
+        audioManager.unregisterAudioDeviceCallback(deviceCallback)
+        stopBluetooth()
         abandonAudioFocus()
         releaseProximityWakeLock()
         audioManager.isSpeakerphoneOn = previousSpeakerphoneOn
         audioManager.mode = previousMode
+    }
+
+    private fun route() {
+        if (!active) return
+        val headset = if (Build.VERSION.SDK_INT >= 31) {
+            audioManager.availableCommunicationDevices.firstOrNull { it.type in BLUETOOTH || it.type in WIRED }
+        } else {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type in BLUETOOTH || it.type in WIRED }
+        }
+        val vr = Build.MANUFACTURER.lowercase() in setOf("oculus", "meta", "pico")
+        if (loudspeaker || headset == null) {
+            stopBluetooth()
+            audioManager.isSpeakerphoneOn = loudspeaker || vr
+        } else if (Build.VERSION.SDK_INT >= 31) {
+            audioManager.setCommunicationDevice(headset)
+        } else {
+            audioManager.isSpeakerphoneOn = false
+            @Suppress("DEPRECATION")
+            if (headset.type in BLUETOOTH) {
+                audioManager.startBluetoothSco()
+                audioManager.isBluetoothScoOn = true
+            } else {
+                stopBluetooth()
+            }
+        }
+        if (vr || loudspeaker || headset != null) releaseProximityWakeLock() else acquireProximityWakeLock()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stopBluetooth() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            audioManager.clearCommunicationDevice()
+        } else if (audioManager.isBluetoothScoOn) {
+            audioManager.isBluetoothScoOn = false
+            audioManager.stopBluetoothSco()
+        }
     }
 
     private fun acquireProximityWakeLock() {
@@ -94,7 +143,7 @@ class SystemAudioController(
     }
 
     private fun releaseProximityWakeLock() {
-        proximityWakeLock?.takeIf { it.isHeld }?.release()
+        proximityWakeLock?.takeIf { it.isHeld }?.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
     }
 
     private fun requestAudioFocus() {
@@ -139,5 +188,7 @@ class SystemAudioController(
 
     private companion object {
         const val TAG = "SystemAudioController"
+        val BLUETOOTH = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, 26)
+        val WIRED = setOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, 22)
     }
 }

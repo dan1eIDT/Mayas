@@ -532,8 +532,11 @@ private fun SystemMessageRow(
                 )
                 Spacer(Modifier.width(6.dp))
             }
+            val direction = if (message.type != MessageType.CALL) ""
+            else if (message.senderId == FirebaseAuth.getInstance().currentUser?.uid) "Исходящий · "
+            else "Входящий · "
             Text(
-                text = message.text.orEmpty(),
+                text = direction + message.text.orEmpty(),
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = contentColor.copy(alpha = 0.95f),
@@ -2139,7 +2142,7 @@ fun ChatScreen(
                                                             )
                                                         } else {
                                                             Text(
-                                                                text = (msg.senderName ?: "").take(1)
+                                                                text = rememberContactName(msg.senderId, msg.senderName.orEmpty()).take(1)
                                                                     .uppercase(),
                                                                 color = textPrimaryColor,
                                                                 fontSize = 12.sp,
@@ -2204,7 +2207,7 @@ fun ChatScreen(
                                                                     modifier = Modifier.padding(bottom = 4.dp)
                                                                 ) {
                                                                     Text(
-                                                                        text = if (isChannelPost) chatVM.partnerName else msg.senderName.orEmpty(),
+                                                                        text = if (isChannelPost) chatVM.partnerName else rememberContactName(msg.senderId, msg.senderName.orEmpty()),
                                                                         fontSize = 13.sp,
                                                                         fontWeight = FontWeight.Bold,
                                                                         color = if (msg.isPremium && !isChannelPost) MayasTheme.GlowGold else MayasTheme.Accent
@@ -4299,4 +4302,11 @@ fun EmojiPicker(onEmojiSelected: (String) -> Unit) {
             }
         }
     }
+}
+@Composable
+private fun rememberContactName(uid: String?, fallback: String): String {
+    val name by produceState(fallback, uid, fallback) {
+        value = com.dan1eidtj.data.ContactsRepository.contactName(uid.orEmpty(), fallback)
+    }
+    return name
 }
